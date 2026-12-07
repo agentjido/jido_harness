@@ -3,12 +3,13 @@ defmodule Jido.Harness.RegistryTest do
 
   alias Jido.Harness.{AdapterSpec, Error, Registry, RequestResolver}
 
-  test "registers all twelve built-in harnesses and no shell provider" do
+  test "registers the built-in harnesses and no shell provider" do
     providers = Registry.providers()
 
     assert Map.keys(providers) |> Enum.sort() == [
              :amp,
              :antigravity,
+             :antigravity_native,
              :claude,
              :codex,
              :cursor,
