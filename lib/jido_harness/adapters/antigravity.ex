@@ -2,9 +2,9 @@ defmodule Jido.Harness.Adapters.Antigravity do
   @moduledoc """
   Google Antigravity CLI provider profile using the refined Antigravity ACP adapter.
 
-  The `agy` CLI ships no ACP mode of its own, so this profile launches the
-  `refined-antigravity-acp` adapter. The adapter drives Google's ACP server and
-  translates it into ACP messages, which makes it the source of `Event.raw`.
+  This profile launches `refined-antigravity-acp`. The adapter drives Google's
+  standalone ACP server and is the source of `Event.raw` for this profile.
+  Use `:antigravity_native` to run `agy acp` directly.
 
   Provision the adapter once with `refined-antigravity-acp setup`, which also
   accepts the Google Antigravity Terms of Service.

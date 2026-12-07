@@ -68,6 +68,24 @@ This task requires one provider. Its default prompt is
 `Reply with exactly: ready`. `--timeout` is in seconds. The task starts one
 finite run and fails on provider error or empty text.
 
+To check a specific model with native Antigravity, sign in to `agy` and start
+`iex -S mix` from the Harness checkout. Run the example with the path to an
+empty workspace. It sends one prompt and uses your Antigravity model quota.
+
+```elixir
+{:ok, result} =
+  Jido.Harness.run(:antigravity_native, "Use no tools. Reply with exactly the one word ready",
+    cwd: "/path/to/empty/workspace",
+    model: "gemini-4-neon",
+    reasoning_effort: :xhigh,
+    runtime_timeout_ms: 60_000,
+    await_timeout: 75_000
+  )
+
+:completed = result.status
+"ready" = String.trim(result.text)
+```
+
 ## Reusable integration contracts
 
 ```elixir

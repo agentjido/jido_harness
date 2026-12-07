@@ -8,7 +8,7 @@ defmodule Jido.Harness.ACPProviderTest do
     original = Application.get_env(:jido_harness, :provider_config, %{})
 
     provider_config =
-      [:amp, :antigravity, :claude, :codex, :cursor, :gemini, :grok, :zai, :omp, :opencode]
+      [:amp, :antigravity, :antigravity_native, :claude, :codex, :cursor, :gemini, :grok, :zai, :omp, :opencode]
       |> Map.new(&{&1, %{acp_path: acp_fixture}})
 
     Application.put_env(:jido_harness, :provider_config, Map.merge(original, provider_config))
@@ -97,6 +97,43 @@ defmodule Jido.Harness.ACPProviderTest do
     calls = log |> File.read!() |> String.split("\n", trim: true) |> Enum.map(&Jason.decode!/1)
     assert Enum.map(calls, & &1["params"]["configId"]) == ["model", "thinking", "thinking", "thinking"]
     assert Enum.map(calls, & &1["params"]["value"]) == ["initial", "off", "max", "auto"]
+  end
+
+  @tag :tmp_dir
+  test "native Antigravity selects Neon and maps startup and runtime reasoning effort", %{tmp_dir: cwd} do
+    provider = :antigravity_native
+
+    assert {:ok, %{acp_agent: %{source: :native, executable: "agy", argv: ["acp", "--stdio"]}}} =
+             Jido.Harness.Registry.spec(provider)
+
+    log = Path.join(cwd, "configuration.jsonl")
+    on_exit(fn -> File.rm(log) end)
+    env = %{"HARNESS_FIXTURE_CONFIGURATION_LOG" => log}
+    options = [cwd: cwd, model: "gemini-4-neon", reasoning_effort: :xhigh, env: env]
+
+    assert {:ok, %{status: :completed, text: "fixture-ok"}} =
+             Jido.Harness.run(provider, "fixture", options ++ [await_timeout: 5_000])
+
+    assert {:ok, session} = Jido.Harness.Session.start(provider, Map.new(options))
+    assert {:ok, _info} = await_ready(session)
+    assert :ok = Jido.Harness.Session.configure(session, %{reasoning_effort: :medium})
+    assert :ok = Jido.Harness.Session.configure(session, %{model: "gemini-pro-orchestrator-neon"})
+
+    calls = log |> File.read!() |> String.split("\n", trim: true) |> Enum.map(&Jason.decode!/1)
+
+    assert Enum.map(calls, &{&1["method"], &1["params"]["configId"], &1["params"]["value"]}) == [
+             {"session/set_config_option", "model", "gemini-4-neon"},
+             {"session/set_config_option", "thought_level", "xhigh"},
+             {"session/set_config_option", "model", "gemini-4-neon"},
+             {"session/set_config_option", "thought_level", "xhigh"},
+             {"session/set_config_option", "thought_level", "medium"},
+             {"session/set_config_option", "model", "gemini-pro-orchestrator-neon"}
+           ]
+  end
+
+  test "native Antigravity readiness rejects a CLI without ACP support" do
+    assert {:ok, %{installed: true, compatible: false, error: {:incompatible_cli, _}}} =
+             Jido.Harness.Adapters.AntigravityNative.status(%{cli_path: System.find_executable("echo")})
   end
 
   test "Codex isolation controls preserve writable finite runs" do
