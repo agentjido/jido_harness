@@ -117,6 +117,10 @@ jobs:
           otp-version: "29"
           elixir-version: "1.20.5"
       - run: mix deps.get --check-locked
+      - name: Build the native helper before Plumbline measures priv/
+        run: |
+          mix compile.harness_native
+          MIX_ENV=test mix compile.harness_native
       - name: Enforce the approved quality floor
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
