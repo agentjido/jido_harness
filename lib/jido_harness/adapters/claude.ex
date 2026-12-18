@@ -2,7 +2,8 @@ defmodule Jido.Harness.Adapters.Claude do
   @moduledoc "Claude Code provider profile using claude-agent-acp."
   @behaviour Jido.Harness.Adapter
 
-  alias Jido.Harness.{AdapterSpec, Adapters.Helpers, Capabilities}
+  alias Jido.Harness.ACPAgentSpec
+  alias Jido.Harness.{Adapters.Helpers, AdapterSpec, Capabilities}
 
   @impl true
   def spec do
@@ -21,7 +22,7 @@ defmodule Jido.Harness.Adapters.Claude do
         native_cancel?: true
       },
       acp_agent:
-        Jido.Harness.ACPAgentSpec.adapter(
+        ACPAgentSpec.adapter(
           "claude-agent-acp",
           "@agentclientprotocol/claude-agent-acp@0.70.0",
           %{

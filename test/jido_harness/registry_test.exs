@@ -2,6 +2,7 @@ defmodule Jido.Harness.RegistryTest do
   use ExUnit.Case, async: false
 
   alias Jido.Harness.{AdapterSpec, Error, Registry, RequestResolver}
+  alias Jido.Harness.Run
 
   test "registers the built-in harnesses and no shell provider" do
     providers = Registry.providers()
@@ -35,7 +36,7 @@ defmodule Jido.Harness.RegistryTest do
     on_exit(fn -> if original, do: Application.put_env(:jido_harness, :default_provider, original) end)
 
     assert {:error, %Error{category: :configuration}} =
-             Jido.Harness.Run.start(%{prompt: "hello"})
+             Run.start(%{prompt: "hello"})
   end
 
   test "request precedence is adapter defaults, application defaults, then explicit values" do

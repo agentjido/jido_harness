@@ -38,10 +38,13 @@ defmodule Jido.Harness.Adapters.Codex.Isolation do
     with {:ok, options} <- options(request.provider_options) do
       applied = applied_controls(capabilities)
 
-      case Enum.find(options, fn {key, enabled} ->
-             {_variable, capability} = Keyword.fetch!(@controls, key)
-             enabled and applied[capability] != true
-           end) do
+      missing =
+        Enum.find(options, fn {key, enabled} ->
+          {_variable, capability} = Keyword.fetch!(@controls, key)
+          enabled and applied[capability] != true
+        end)
+
+      case missing do
         nil ->
           :ok
 

@@ -55,18 +55,23 @@ defmodule Jido.Harness.ReplayStore.Page do
   def valid?(%__MODULE__{} = page, cursor, limits) do
     is_list(page.records) and is_list(page.gaps) and
       is_integer(page.bytes) and page.bytes >= 0 and page.bytes <= limits.max_bytes and
-      is_integer(page.latest_sequence) and page.latest_sequence >= 0 and
-      is_integer(page.next_cursor) and page.next_cursor >= cursor and
-      page.next_cursor <= max(cursor, page.latest_sequence) and
-      (page.latest_sequence <= cursor or page.next_cursor > cursor) and
-      (is_nil(page.oldest_sequence) or
-         (is_integer(page.oldest_sequence) and page.oldest_sequence > 0 and
-            page.oldest_sequence <= page.latest_sequence)) and
+      valid_cursor?(page, cursor) and
       length(page.records) <= limits.max_events and length(page.gaps) <= limits.max_events + 1 and
       valid_ranges?(page.records, page.gaps, cursor, page.next_cursor, limits.max_events)
   end
 
   def valid?(_page, _cursor, _limits), do: false
+
+  defp valid_cursor?(page, cursor) do
+    is_integer(page.latest_sequence) and page.latest_sequence >= 0 and
+      is_integer(page.next_cursor) and page.next_cursor >= cursor and
+      page.next_cursor <= max(cursor, page.latest_sequence) and
+      (page.latest_sequence <= cursor or page.next_cursor > cursor) and
+      valid_oldest?(page.oldest_sequence, page.latest_sequence)
+  end
+
+  defp valid_oldest?(nil, _latest), do: true
+  defp valid_oldest?(oldest, latest), do: is_integer(oldest) and oldest > 0 and oldest <= latest
 
   defp valid_ranges?([], [], cursor, last, remaining), do: cursor == last and remaining >= 0
 

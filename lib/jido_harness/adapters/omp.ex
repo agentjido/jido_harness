@@ -2,7 +2,8 @@ defmodule Jido.Harness.Adapters.Omp do
   @moduledoc "Oh My Pi provider profile using its native ACP mode and existing local credentials."
   @behaviour Jido.Harness.Adapter
 
-  alias Jido.Harness.{AdapterSpec, Adapters.Helpers, Capabilities}
+  alias Jido.Harness.ACPAgentSpec
+  alias Jido.Harness.{Adapters.Helpers, AdapterSpec, Capabilities}
 
   @install_url "https://omp.sh/install"
 
@@ -99,7 +100,7 @@ defmodule Jido.Harness.Adapters.Omp do
         native_cancel?: true
       },
       acp_agent:
-        Jido.Harness.ACPAgentSpec.native("omp", ["acp"], %{
+        ACPAgentSpec.native("omp", ["acp"], %{
           maturity: :experimental,
           attachment_link_name: :uri,
           capabilities: %{

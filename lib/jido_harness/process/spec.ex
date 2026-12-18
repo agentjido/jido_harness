@@ -1,6 +1,10 @@
 defmodule Jido.Harness.ProcessSpec do
   @moduledoc "A structured, shell-free specification for a managed OS process."
 
+  alias Jido.Harness.Error
+  alias Jido.Harness.RetentionOptions
+  alias Jido.Harness.Validation
+
   @keys [
     :executable,
     :argv,
@@ -59,24 +63,22 @@ defmodule Jido.Harness.ProcessSpec do
             validate(spec)
 
           {:error, reason} ->
-            {:error,
-             Jido.Harness.Error.validation("invalid process specification", details: %{reason: inspect(reason)})}
+            {:error, Error.validation("invalid process specification", details: %{reason: inspect(reason)})}
         end
 
       key ->
-        {:error, Jido.Harness.Error.validation("unknown process option", details: %{key: key})}
+        {:error, Error.validation("unknown process option", details: %{key: key})}
     end
   end
 
   def new(attrs) when is_list(attrs) do
     if Enum.all?(attrs, &match?({_, _}, &1)),
       do: new(Map.new(attrs)),
-      else: {:error, Jido.Harness.Error.validation("process specification must be a map")}
+      else: {:error, Error.validation("process specification must be a map")}
   end
 
   def new(other),
-    do:
-      {:error, Jido.Harness.Error.validation("process specification must be a map", details: %{value: inspect(other)})}
+    do: {:error, Error.validation("process specification must be a map", details: %{value: inspect(other)})}
 
   @spec new!(map() | keyword() | t()) :: t()
   @doc "Validates and constructs a process specification, raising on invalid input."
@@ -100,7 +102,7 @@ defmodule Jido.Harness.ProcessSpec do
     if is_binary(resolved) and File.exists?(resolved) do
       {:ok, resolved}
     else
-      {:error, Jido.Harness.Error.new(:process, "executable not found", details: %{executable: executable})}
+      {:error, Error.new(:process, "executable not found", details: %{executable: executable})}
     end
   end
 
@@ -109,11 +111,11 @@ defmodule Jido.Harness.ProcessSpec do
       not is_binary(spec.executable) or String.trim(spec.executable) == "" ->
         invalid("executable must be a non-empty string")
 
-      not (is_list(spec.argv) and Enum.all?(spec.argv, &is_binary/1)) ->
+      not valid_argv?(spec.argv) ->
         invalid("argv must be a list of strings")
 
-      Jido.Harness.Validation.cwd(spec.cwd) != :ok ->
-        Jido.Harness.Validation.cwd(spec.cwd)
+      Validation.cwd(spec.cwd) != :ok ->
+        Validation.cwd(spec.cwd)
 
       not is_map(spec.env) or not Enum.all?(spec.env, &valid_env?/1) ->
         invalid("env must use string names and string, false, or nil values")
@@ -121,34 +123,45 @@ defmodule Jido.Harness.ProcessSpec do
       spec.env_mode not in [:overlay, :replace] ->
         invalid("env_mode must be :overlay or :replace")
 
+      true ->
+        validate_runtime(spec)
+    end
+  end
+
+  defp valid_argv?(argv), do: is_list(argv) and Enum.all?(argv, &is_binary/1)
+
+  defp validate_runtime(spec) do
+    cond do
       not is_boolean(spec.stdin) ->
         invalid("stdin must be a boolean")
 
       not (is_boolean(spec.pty) or Keyword.keyword?(spec.pty)) ->
         invalid("pty must be a boolean or keyword list")
 
-      invalid_timeout?(spec.startup_timeout_ms) ->
-        invalid("startup_timeout_ms must be a positive integer")
-
-      invalid_timeout?(spec.runtime_timeout_ms) ->
-        invalid("runtime_timeout_ms must be :infinity or a positive integer")
-
-      invalid_timeout?(spec.idle_timeout_ms) ->
-        invalid("idle_timeout_ms must be :infinity or a positive integer")
-
-      not is_map(spec.metadata) or not is_map(spec.retention) ->
-        invalid("metadata and retention must be maps")
+      field = invalid_timeout_field(spec) ->
+        allowed = if field == :startup_timeout_ms, do: "a positive integer", else: ":infinity or a positive integer"
+        invalid("#{field} must be #{allowed}")
 
       true ->
-        case Jido.Harness.RetentionOptions.normalize(spec.retention) do
-          {:ok, retention} -> {:ok, %{spec | retention: retention}}
-          {:error, _reason} = error -> error
-        end
+        normalize_retention(spec)
     end
+  end
+
+  defp normalize_retention(%{metadata: metadata, retention: retention} = spec)
+       when is_map(metadata) and is_map(retention) do
+    with {:ok, options} <- RetentionOptions.normalize(retention) do
+      {:ok, %{spec | retention: options}}
+    end
+  end
+
+  defp normalize_retention(_spec), do: invalid("metadata and retention must be maps")
+
+  defp invalid_timeout_field(spec) do
+    Enum.find([:startup_timeout_ms, :runtime_timeout_ms, :idle_timeout_ms], &invalid_timeout?(Map.fetch!(spec, &1)))
   end
 
   defp valid_env?({key, value}), do: is_binary(key) and (is_binary(value) or value in [false, nil])
   defp invalid_timeout?(:infinity), do: false
   defp invalid_timeout?(value), do: not (is_integer(value) and value > 0)
-  defp invalid(message, details \\ %{}), do: {:error, Jido.Harness.Error.validation(message, details: details)}
+  defp invalid(message, details \\ %{}), do: {:error, Error.validation(message, details: details)}
 end

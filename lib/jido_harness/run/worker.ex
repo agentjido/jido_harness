@@ -3,6 +3,7 @@ defmodule Jido.Harness.RunWorker do
   use GenServer, restart: :temporary
 
   alias Jido.Harness.{Buffer, Error, Event, EventLog, RunInfo, RunResult, TextTail, Waiters}
+  alias Jido.Harness.Redaction
   alias Jido.Harness.Run.ACP
 
   def start_link({id, provider, request, adapter, acp_agent, session_request, turn_request, config}) do
@@ -35,7 +36,7 @@ defmodule Jido.Harness.RunWorker do
       id: id,
       provider: provider,
       request: request,
-      secrets: Jido.Harness.Redaction.prepare(Jido.Harness.Redaction.secrets_from_env(request.env)),
+      secrets: Redaction.prepare(Redaction.secrets_from_env(request.env)),
       adapter: adapter,
       acp_agent: acp_agent,
       session_request: session_request,
@@ -213,42 +214,44 @@ defmodule Jido.Harness.RunWorker do
   end
 
   defp invoke_acp(session_request, turn_request, context, owner) do
-    try do
-      case ACP.stream(session_request, turn_request, context) do
-        {:ok, stream} ->
-          if Enumerable.impl_for(stream) do
-            Enum.each(stream, fn
-              %Event{} = event -> send(owner, {:adapter_event, event})
-              other -> throw({:invalid_adapter_event, other})
-            end)
+    case ACP.stream(session_request, turn_request, context) do
+      {:ok, stream} ->
+        if Enumerable.impl_for(stream) do
+          send_events(stream, owner)
+        else
+          {:error, Error.execution("ACP run did not return an enumerable", provider: context.provider)}
+        end
 
-            :ok
-          else
-            {:error, Error.execution("ACP run did not return an enumerable", provider: context.provider)}
-          end
+      {:error, reason} ->
+        {:error, reason}
 
-        {:error, reason} ->
-          {:error, reason}
-
-        other ->
-          {:error,
-           Error.execution("ACP run returned an invalid result",
-             provider: context.provider,
-             details: %{value: inspect(other)}
-           )}
-      end
-    rescue
-      exception ->
+      other ->
         {:error,
-         Error.execution("ACP run raised",
+         Error.execution("ACP run returned an invalid result",
            provider: context.provider,
-           cause: exception,
-           details: %{message: Exception.message(exception)}
+           details: %{value: inspect(other)}
          )}
-    catch
-      kind, reason ->
-        {:error, Error.execution("ACP run terminated", provider: context.provider, cause: {kind, reason})}
     end
+  rescue
+    exception ->
+      {:error,
+       Error.execution("ACP run raised",
+         provider: context.provider,
+         cause: exception,
+         details: %{message: Exception.message(exception)}
+       )}
+  catch
+    kind, reason ->
+      {:error, Error.execution("ACP run terminated", provider: context.provider, cause: {kind, reason})}
+  end
+
+  defp send_events(stream, owner) do
+    Enum.each(stream, fn
+      %Event{} = event -> send(owner, {:adapter_event, event})
+      other -> throw({:invalid_adapter_event, other})
+    end)
+
+    :ok
   end
 
   defp append(state, %Event{} = event) do
@@ -328,7 +331,7 @@ defmodule Jido.Harness.RunWorker do
       provider: state.provider,
       provider_session_id: state.provider_session_id,
       status: status,
-      text: Jido.Harness.TextTail.text(text),
+      text: TextTail.text(text),
       text_truncated?: text.truncated?,
       structured_output: state.structured_output,
       usage: state.usage,

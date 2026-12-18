@@ -3,6 +3,8 @@ defmodule Mix.Tasks.JidoHarness.ChatTest do
 
   import Jido.Harness.TestHelpers
 
+  alias Jido.Harness.Adapters.Codex
+  alias Jido.Harness.TestAdapter
   alias Mix.Tasks.JidoHarness.Chat
 
   setup context do
@@ -31,7 +33,7 @@ defmodule Mix.Tasks.JidoHarness.ChatTest do
   end
 
   test "selects exactly one registered provider without creating atoms" do
-    specs = [Jido.Harness.TestAdapter.spec(), Jido.Harness.Adapters.Codex.spec()]
+    specs = [TestAdapter.spec(), Codex.spec()]
 
     assert Chat.select_provider("codex", specs) == :codex
 

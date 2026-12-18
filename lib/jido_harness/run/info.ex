@@ -1,6 +1,8 @@
 defmodule Jido.Harness.RunInfo do
   @moduledoc "A snapshot of a supervised harness run."
 
+  alias Jido.Harness.Error
+
   @states [:starting, :running, :completed, :failed, :cancelled]
   @schema Zoi.struct(
             __MODULE__,
@@ -37,7 +39,7 @@ defmodule Jido.Harness.RunInfo do
         {:ok, info}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid run info", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid run info", details: %{reason: inspect(reason)})}
     end
   end
 

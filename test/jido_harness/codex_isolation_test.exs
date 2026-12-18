@@ -1,8 +1,8 @@
 defmodule Jido.Harness.CodexIsolationTest do
   use ExUnit.Case, async: true
 
-  alias Jido.Harness.{Error, SessionRequest}
   alias Jido.Harness.Adapters.Codex.Isolation
+  alias Jido.Harness.{Error, SessionRequest}
 
   test "explicit false controls do not require adapter support" do
     request = request(%{ephemeral: false, ignore_user_config: false})

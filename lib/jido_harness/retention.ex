@@ -2,6 +2,10 @@ defmodule Jido.Harness.Retention do
   @moduledoc false
   use GenServer
 
+  alias Jido.Harness.ProcessManager
+  alias Jido.Harness.RunManager
+  alias Jido.Harness.SessionManager
+
   @default_interval_ms 60_000
   @default_ttl_ms 24 * 60 * 60 * 1_000
 
@@ -19,17 +23,17 @@ defmodule Jido.Harness.Retention do
     ttl = Map.get(config, :terminal_ttl_ms, @default_ttl_ms)
     now = DateTime.utc_now()
 
-    Jido.Harness.ProcessManager.list_processes()
+    ProcessManager.list_processes()
     |> Enum.filter(&expired?(&1.finished_at, now, ttl))
-    |> Enum.each(&Jido.Harness.ProcessManager.prune_process(&1.process_id))
+    |> Enum.each(&ProcessManager.prune_process(&1.process_id))
 
-    Jido.Harness.RunManager.list()
+    RunManager.list()
     |> Enum.filter(&expired?(&1.finished_at, now, ttl))
-    |> Enum.each(&Jido.Harness.RunManager.prune(&1.run_id))
+    |> Enum.each(&RunManager.prune(&1.run_id))
 
-    Jido.Harness.SessionManager.list()
+    SessionManager.list()
     |> Enum.filter(&expired?(&1.finished_at, now, ttl))
-    |> Enum.each(&Jido.Harness.SessionManager.prune(&1.session_id))
+    |> Enum.each(&SessionManager.prune(&1.session_id))
 
     schedule(Map.get(config, :retention_sweep_ms, @default_interval_ms))
     {:noreply, state}

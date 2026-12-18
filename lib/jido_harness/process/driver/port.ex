@@ -14,6 +14,7 @@ defmodule Jido.Harness.ProcessDriver.Port do
   #   * signals on Windows: every signal ends the process and its children
   @behaviour Jido.Harness.ProcessDriver
 
+  alias Jido.Harness.Error
   alias Jido.Harness.ProcessSpec
 
   # Stands for the process id of a process that ended before it could be asked
@@ -22,7 +23,7 @@ defmodule Jido.Harness.ProcessDriver.Port do
 
   @impl true
   def start(%ProcessSpec{pty: pty}, _owner) when pty != false do
-    {:error, Jido.Harness.Error.validation("this system's process driver has no pseudo-terminal")}
+    {:error, Error.validation("this system's process driver has no pseudo-terminal")}
   end
 
   def start(%ProcessSpec{} = spec, owner) do
@@ -122,7 +123,7 @@ defmodule Jido.Harness.ProcessDriver.Port do
     if File.dir?(cwd) do
       :ok
     else
-      {:error, Jido.Harness.Error.validation("cwd must be an existing directory", details: %{cwd: cwd})}
+      {:error, Error.validation("cwd must be an existing directory", details: %{cwd: cwd})}
     end
   end
 

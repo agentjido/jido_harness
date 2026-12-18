@@ -53,9 +53,8 @@ defmodule Jido.Harness.JSONSchema do
          :ok <- validate_scalar_limits(schema),
          {:ok, counts} <- validate_properties(schema, depth, counts),
          {:ok, counts} <- validate_items(schema, depth, counts),
-         {:ok, counts} <- validate_additional_properties(schema, depth, counts),
-         {:ok, counts} <- validate_enum(schema, counts) do
-      {:ok, counts}
+         {:ok, counts} <- validate_additional_properties(schema, depth, counts) do
+      validate_enum(schema, counts)
     end
   end
 
@@ -126,16 +125,7 @@ defmodule Jido.Harness.JSONSchema do
     count = counts.properties + map_size(properties)
 
     with :ok <- within(count, @maximum_properties, :too_many_schema_properties) do
-      Enum.reduce_while(properties, {:ok, %{counts | properties: count}}, fn
-        {name, child}, {:ok, acc} when is_binary(name) and is_map(child) ->
-          case validate_schema(child, depth + 1, acc) do
-            {:ok, next} -> {:cont, {:ok, next}}
-            error -> {:halt, error}
-          end
-
-        _entry, _acc ->
-          {:halt, invalid(:invalid_schema_properties)}
-      end)
+      validate_property_schemas(properties, depth, counts, count)
     end
   end
 
@@ -193,9 +183,8 @@ defmodule Jido.Harness.JSONSchema do
          :ok <- validate_value_const(value, schema),
          :ok <- validate_string(value, schema),
          :ok <- validate_number(value, schema),
-         :ok <- validate_array(value, schema),
-         :ok <- validate_object(value, schema) do
-      :ok
+         :ok <- validate_array(value, schema) do
+      validate_object(value, schema)
     end
   end
 
@@ -288,4 +277,17 @@ defmodule Jido.Harness.JSONSchema do
        Error.validation("structured-output schema is not supported",
          details: %{failure_kind: kind, field: :structured_output}
        )}
+
+  defp validate_property_schemas(properties, depth, counts, count) do
+    Enum.reduce_while(properties, {:ok, %{counts | properties: count}}, fn
+      {name, child}, {:ok, acc} when is_binary(name) and is_map(child) ->
+        case validate_schema(child, depth + 1, acc) do
+          {:ok, next} -> {:cont, {:ok, next}}
+          error -> {:halt, error}
+        end
+
+      _entry, _acc ->
+        {:halt, invalid(:invalid_schema_properties)}
+    end)
+  end
 end

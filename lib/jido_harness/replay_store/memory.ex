@@ -9,6 +9,7 @@ defmodule Jido.Harness.ReplayStore.Memory do
   """
   @behaviour Jido.Harness.ReplayStore
 
+  alias Jido.Harness.ReplayStore
   alias Jido.Harness.ReplayStore.{Page, Record}
 
   @schema Zoi.struct(__MODULE__, %{
@@ -50,7 +51,7 @@ defmodule Jido.Harness.ReplayStore.Memory do
 
   @impl true
   def open(resource, options) do
-    with :ok <- Jido.Harness.ReplayStore.validate_resource(resource), do: create(options, :tree)
+    with :ok <- ReplayStore.validate_resource(resource), do: create(options, :tree)
   end
 
   @doc false
@@ -77,11 +78,13 @@ defmodule Jido.Harness.ReplayStore.Memory do
 
   @impl true
   def read(state, cursor, limits) do
-    with :ok <- Jido.Harness.ReplayStore.validate_read(cursor, limits.max_events, limits.max_bytes) do
-      records = stream(state, cursor)
-      {:ok, Page.build(records, cursor, info(state), limits), state}
-    else
-      {:error, reason} -> {:error, reason, state}
+    case ReplayStore.validate_read(cursor, limits.max_events, limits.max_bytes) do
+      :ok ->
+        records = stream(state, cursor)
+        {:ok, Page.build(records, cursor, info(state), limits), state}
+
+      {:error, reason} ->
+        {:error, reason, state}
     end
   end
 

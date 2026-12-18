@@ -5,8 +5,8 @@ if Code.ensure_loaded?(Jido.Harness.Plugin) do
     use Jido.Harness.AgentCase, async: false
 
     alias Jido.AgentServer
-    alias Jido.Harness.Session
     alias Jido.Harness.Plugin.Command
+    alias Jido.Harness.Session
 
     @moduletag :integration
     @moduletag :tmp_dir

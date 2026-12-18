@@ -2,6 +2,7 @@ defmodule Jido.Harness.AdapterSpec do
   @moduledoc "Static description of a harness adapter."
 
   alias Jido.Harness.{ACPAgentSpec, Capabilities}
+  alias Jido.Harness.Error
 
   @schema Zoi.struct(
             __MODULE__,
@@ -40,7 +41,7 @@ defmodule Jido.Harness.AdapterSpec do
         {:error, error}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid adapter specification", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid adapter specification", details: %{reason: inspect(reason)})}
     end
   end
 
@@ -67,5 +68,5 @@ defmodule Jido.Harness.AdapterSpec do
   end
 
   defp invalid(message, details \\ %{}),
-    do: {:error, Jido.Harness.Error.validation(message, details: details)}
+    do: {:error, Error.validation(message, details: details)}
 end

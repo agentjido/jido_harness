@@ -166,14 +166,14 @@ defmodule Jido.Harness.Session.RequestValidator do
   end
 
   defp unsupported_turn_option(request, supported) do
-    cond do
-      not is_nil(request.reasoning_effort) and :reasoning_effort not in supported -> :reasoning_effort
-      not is_nil(request.output_schema) and :output_schema not in supported -> :output_schema
-      request.attachments != [] and :attachments not in supported -> :attachments
-      multimodal_content?(request) and :content not in supported -> :content
-      true -> nil
-    end
+    Enum.find([:reasoning_effort, :output_schema, :attachments, :content], fn key ->
+      key not in supported and supplied?(request, key)
+    end)
   end
+
+  defp supplied?(request, :attachments), do: request.attachments != []
+  defp supplied?(request, :content), do: multimodal_content?(request)
+  defp supplied?(request, key), do: not is_nil(Map.fetch!(request, key))
 
   defp multimodal_content?(request) do
     Enum.any?(request.content, fn block -> Map.get(block, :type) not in [:text, "text"] end)
@@ -192,21 +192,17 @@ defmodule Jido.Harness.Session.RequestValidator do
     normalized_values = state.adapter.spec().normalized_values
 
     Enum.reduce_while(changes, :ok, fn {field, value}, :ok ->
-      case Map.get(normalized_values, field) do
-        nil ->
-          {:cont, :ok}
+      allowed = Map.get(normalized_values, field)
 
-        allowed ->
-          if value in allowed do
-            {:cont, :ok}
-          else
-            {:halt,
-             {:error,
-              Error.validation("unsupported value for session configuration",
-                provider: state.provider,
-                details: %{field: field, value: value, allowed: allowed}
-              )}}
-          end
+      if is_nil(allowed) or value in allowed do
+        {:cont, :ok}
+      else
+        {:halt,
+         {:error,
+          Error.validation("unsupported value for session configuration",
+            provider: state.provider,
+            details: %{field: field, value: value, allowed: allowed}
+          )}}
       end
     end)
   end

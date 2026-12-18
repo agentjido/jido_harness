@@ -40,6 +40,13 @@ defmodule Jido.Harness.ReplayStore.ContractCase do
       defp record(n), do: %{"sequence" => n, "format_version" => 1, "payload" => "event"}
       defp limits(count \\ 100, bytes \\ 1_048_576), do: %{max_events: count, max_bytes: bytes}
 
+      unquote(replay_tests())
+      unquote(retention_tests())
+    end
+  end
+
+  defp replay_tests do
+    quote do
       test "unsupported resource formats are rejected", context do
         assert {:error, :invalid_resource} = @adapter.open(%{context.resource | format_version: 2}, %{})
         assert {:error, _reason} = @adapter.validate_options(%{unknown: 1})
@@ -105,7 +112,11 @@ defmodule Jido.Harness.ReplayStore.ContractCase do
         assert page.gaps == [%{from: 1, to: 3, reason: :page_limit}]
         assert page.next_cursor == 3
       end
+    end
+  end
 
+  defp retention_tests do
+    quote do
       test "oversized appends preserve sequence progress without exceeding retention", context do
         handle = open(context, %{max_bytes: 100})
         large = Map.put(record(5), "payload", String.duplicate("x", 1_000))

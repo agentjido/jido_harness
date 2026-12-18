@@ -8,6 +8,7 @@ defmodule Jido.Harness.PortProcessDriverTest do
 
   alias Jido.Harness.ProcessDriver
   alias Jido.Harness.ProcessDriver.Port, as: PortDriver
+  alias Jido.Harness.ProcessSpec
 
   setup do
     journal_dir = Path.join(System.tmp_dir!(), "jido-harness-port-test-#{System.unique_integer([:positive])}")
@@ -34,7 +35,7 @@ defmodule Jido.Harness.PortProcessDriverTest do
 
   test "the driver hands the owner the output and ends with the exit code" do
     argv = if windows?(), do: ["/d", "/c", "echo", "direct"], else: ["-c", "echo direct"]
-    {:ok, spec} = Jido.Harness.ProcessSpec.new(%{executable: interpreter(), argv: argv})
+    {:ok, spec} = ProcessSpec.new(%{executable: interpreter(), argv: argv})
     Process.flag(:trap_exit, true)
 
     assert {:ok, pid, os_pid} = PortDriver.start(spec, self())
@@ -132,7 +133,7 @@ defmodule Jido.Harness.PortProcessDriverTest do
   end
 
   test "what a port cannot do is refused, not attempted" do
-    {:ok, spec} = Jido.Harness.ProcessSpec.new(%{executable: interpreter(), pty: true})
+    {:ok, spec} = ProcessSpec.new(%{executable: interpreter(), pty: true})
     assert {:error, %Jido.Harness.Error{}} = PortDriver.start(spec, self())
     assert {:error, :unsupported} = PortDriver.send_input(self(), :eof)
   end

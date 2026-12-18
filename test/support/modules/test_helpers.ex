@@ -1,6 +1,12 @@
 defmodule Jido.Harness.TestHelpers do
   @moduledoc false
 
+  alias Jido.Harness.ProcessInfo
+  alias Jido.Harness.Run
+  alias Jido.Harness.RunInfo
+  alias Jido.Harness.Session
+  alias Jido.Harness.SessionInfo
+
   @fixtures_dir Path.expand("../fixtures", __DIR__)
 
   def fixture_path(name), do: Path.join(@fixtures_dir, name)
@@ -40,22 +46,22 @@ defmodule Jido.Harness.TestHelpers do
   end
 
   def cleanup_runs do
-    Enum.each(Jido.Harness.Run.list(), fn info ->
-      unless Jido.Harness.RunInfo.terminal?(info), do: Jido.Harness.Run.cancel(info.run_id)
-      Jido.Harness.Run.prune(info.run_id)
+    Enum.each(Run.list(), fn info ->
+      unless RunInfo.terminal?(info), do: Run.cancel(info.run_id)
+      Run.prune(info.run_id)
     end)
   end
 
   def cleanup_sessions do
-    Enum.each(Jido.Harness.Session.list(), fn info ->
-      unless Jido.Harness.SessionInfo.terminal?(info), do: Jido.Harness.Session.close(info.session_id)
-      Jido.Harness.Session.prune(info.session_id)
+    Enum.each(Session.list(), fn info ->
+      unless SessionInfo.terminal?(info), do: Session.close(info.session_id)
+      Session.prune(info.session_id)
     end)
   end
 
   def cleanup_processes do
     Enum.each(Jido.Harness.Process.list(), fn info ->
-      unless Jido.Harness.ProcessInfo.terminal?(info), do: Jido.Harness.Process.kill(info.process_id)
+      unless ProcessInfo.terminal?(info), do: Jido.Harness.Process.kill(info.process_id)
       _ = Jido.Harness.Process.await(info.process_id, 2_000)
       Jido.Harness.Process.prune(info.process_id)
     end)

@@ -1,6 +1,8 @@
 defmodule Jido.Harness.ProcessEvent do
   @moduledoc "A cursor-addressable event from a managed OS process."
 
+  alias Jido.Harness.Error
+
   @types [:started, :stdout, :stderr, :exited, :failed, :cancelled, :timed_out, :replay_gap]
   @schema Zoi.struct(
             __MODULE__,
@@ -61,5 +63,5 @@ defmodule Jido.Harness.ProcessEvent do
   defp to_existing_atom(value) when is_binary(value), do: String.to_existing_atom(value)
   defp decode_data(%{"encoding" => "base64", "data" => data}), do: Base.decode64!(data)
   defp decode_data(value), do: value
-  defp invalid(reason), do: Jido.Harness.Error.validation("invalid process event", details: %{reason: inspect(reason)})
+  defp invalid(reason), do: Error.validation("invalid process event", details: %{reason: inspect(reason)})
 end
