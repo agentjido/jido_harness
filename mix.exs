@@ -199,6 +199,11 @@ defmodule Jido.Harness.MixProject do
   defp elixirc_paths(:test), do: ["lib", "test/support/modules"]
   defp elixirc_paths(_), do: ["lib"]
 
+  # Plumbline requires Elixir 1.20. Keep the dependency in the lock on older versions.
+  defp plumbline_envs do
+    if Version.match?(System.version(), "~> 1.20"), do: [:dev, :test], else: []
+  end
+
   defp deps do
     [
       # Runtime
@@ -212,10 +217,11 @@ defmodule Jido.Harness.MixProject do
        github: "agentjido/jido", ref: "e31627541976e79b9bb134906a4fc32c89758445", optional: true, runtime: false},
 
       # Dev/Test
+      {:plumbline, "~> 0.7.0", only: plumbline_envs(), runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.31", only: :dev, runtime: false},
-      {:doctor, "~> 0.21", only: :dev, runtime: false},
+      {:doctor, "~> 0.21", only: [:dev, :test], runtime: false},
       {:excoveralls, "~> 0.18", only: [:dev, :test]},
       {:git_hooks, "~> 0.8", only: [:dev, :test], runtime: false},
       {:git_ops, "~> 2.9", only: :dev, runtime: false}
