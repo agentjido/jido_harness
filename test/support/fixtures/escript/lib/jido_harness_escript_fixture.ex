@@ -1,12 +1,17 @@
 defmodule JidoHarnessEscriptFixture do
+  @moduledoc false
+  alias Jido.Harness.Adapters.Antigravity
+  alias Jido.Harness.Escript
+  alias Jido.Harness.SessionRequest
+
   def main(_arguments) do
     cache_dir = System.fetch_env!("JIDO_HARNESS_ESCRIPT_CACHE_DIR")
     Application.put_env(:jido_harness, :process_manager, %{journal_dir: Path.join(cache_dir, "journals")})
 
-    with {:ok, helper_path} <- Jido.Harness.Escript.bootstrap_native(cache_dir: cache_dir),
+    with {:ok, helper_path} <- Escript.bootstrap_native(cache_dir: cache_dir),
          {:ok, _applications} <- Application.ensure_all_started(:jido_harness) do
       verify!()
-      {:ok, env} = Jido.Harness.Adapters.Antigravity.acp_env(Jido.Harness.SessionRequest.new!(%{}), %{})
+      {:ok, env} = Antigravity.acp_env(SessionRequest.new!(%{}), %{})
       true = String.contains?(env["NODE_OPTIONS"], "--import=data:text/javascript;base64,")
       IO.puts("BOOTSTRAP_OK=" <> helper_path)
     else
@@ -15,6 +20,9 @@ defmodule JidoHarnessEscriptFixture do
         System.halt(1)
     end
   end
+
+  # The fixture can run with or without the optional external erlexec package.
+  defp external_exec, do: :exec
 
   def verify! do
     {:ok, applications} = :application.get_key(:jido_harness, :applications)
@@ -26,11 +34,11 @@ defmodule JidoHarnessEscriptFixture do
     true = is_pid(manager)
 
     if System.get_env("JIDO_HARNESS_PACKAGE_WITH_ERLEXEC") == "1" do
-      external = Process.whereis(:exec)
+      external = Process.whereis(external_exec())
       true = is_pid(external) and external != manager
 
       {:ok, [stdout: ["external-native-ok\n"]]} =
-        apply(:exec, :run, [["/bin/echo", "external-native-ok"], [:sync, :stdout]])
+        external_exec().run(["/bin/echo", "external-native-ok"], [:sync, :stdout])
     else
       nil = Process.whereis(:exec)
     end

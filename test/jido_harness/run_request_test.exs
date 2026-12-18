@@ -2,6 +2,7 @@ defmodule Jido.Harness.RunRequestTest do
   use ExUnit.Case, async: true
 
   alias Jido.Harness.{Error, RunRequest, SessionRequest, TurnRequest}
+  alias Jido.Harness.ProcessSpec
 
   test "accepts xhigh in finite, session, and turn request schemas" do
     assert {:ok, %RunRequest{reasoning_effort: :xhigh}} =
@@ -61,7 +62,7 @@ defmodule Jido.Harness.RunRequestTest do
     for path <- ["", nil, "/tmp/invalid\0path"] do
       assert {:error, %Error{category: :validation}} = RunRequest.new(prompt: "hello", cwd: path)
       assert {:error, %Error{category: :validation}} = SessionRequest.new(cwd: path)
-      assert {:error, %Error{category: :validation}} = Jido.Harness.ProcessSpec.new(executable: "fixture", cwd: path)
+      assert {:error, %Error{category: :validation}} = ProcessSpec.new(executable: "fixture", cwd: path)
     end
   end
 

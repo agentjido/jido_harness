@@ -2,16 +2,8 @@ defmodule Jido.Harness.SessionWorker do
   @moduledoc false
   use GenServer, restart: :temporary
 
-  alias Jido.Harness.{
-    ApprovalResponse,
-    Error,
-    Event,
-    EventLog,
-    ID,
-    SessionInfo,
-    TurnRequest,
-    Waiters
-  }
+  alias Jido.Harness.{ApprovalResponse, Error, Event, EventLog, ID, SessionInfo, TurnRequest, Waiters}
+  alias Jido.Harness.Redaction
 
   alias Jido.Harness.Session.{EventStore, Lifecycle, RequestValidator, State, Timers}
   alias Jido.Harness.SessionAdapters.ACP
@@ -48,7 +40,7 @@ defmodule Jido.Harness.SessionWorker do
       owner_monitor: if(owner, do: Process.monitor(owner)),
       provider: provider,
       request: request,
-      secrets: Jido.Harness.Redaction.prepare(Jido.Harness.Redaction.secrets_from_env(request.env)),
+      secrets: Redaction.prepare(Redaction.secrets_from_env(request.env)),
       adapter: adapter,
       acp_agent: acp_agent,
       context: context,
@@ -333,14 +325,14 @@ defmodule Jido.Harness.SessionWorker do
 
   def handle_info(:start_next, state), do: {:noreply, state}
 
-  def handle_info({:session_timeout, :idle, token}, %{session_idle_token: token, status: :idle} = state) do
+  def handle_info({:session_timeout, :idle, token}, %{session_idle_timer: {_timer, token}, status: :idle} = state) do
     {:noreply, Lifecycle.terminate_session(state, :session_closed, %{"reason" => "idle_timeout"})}
   end
 
   def handle_info({:session_timeout, kind, token}, state) when kind in [:runtime, :turn_idle] do
-    expected = if kind == :runtime, do: state.turn_runtime_token, else: state.turn_idle_token
+    timer = if kind == :runtime, do: state.turn_runtime_timer, else: state.turn_idle_timer
 
-    if token == expected and state.active do
+    if match?({_, ^token}, timer) and state.active do
       error = Error.new(:timeout, "turn #{kind} timeout exceeded", provider: state.provider)
 
       case ACP.interrupt(state.handle, state.active.id) do

@@ -197,9 +197,8 @@ defmodule Jido.Harness.Escript do
 
     try do
       with :ok <- File.write(temporary, binary, [:binary, :exclusive]),
-           :ok <- File.chmod(temporary, 0o700),
-           :ok <- replace_file(temporary, target) do
-        :ok
+           :ok <- File.chmod(temporary, 0o700) do
+        replace_file(temporary, target)
       end
     after
       File.rm(temporary)

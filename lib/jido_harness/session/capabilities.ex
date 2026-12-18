@@ -1,6 +1,8 @@
 defmodule Jido.Harness.SessionCapabilities do
   @moduledoc "Capabilities available through a provider's ACP agent."
 
+  alias Jido.Harness.Error
+
   @schema Zoi.struct(
             __MODULE__,
             %{
@@ -35,7 +37,7 @@ defmodule Jido.Harness.SessionCapabilities do
         {:ok, capabilities}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid session capabilities", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid session capabilities", details: %{reason: inspect(reason)})}
     end
   end
 

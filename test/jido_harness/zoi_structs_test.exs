@@ -2,14 +2,13 @@ defmodule Jido.Harness.ZoiStructsTest do
   use ExUnit.Case, async: true
 
   alias Jido.Harness.{
-    AdapterSpec,
     ACPAgentSpec,
+    AdapterSpec,
     ApprovalResponse,
     Buffer,
     Capabilities,
     Error,
     Event,
-    SessionCapabilities,
     Journal,
     ProcessEvent,
     ProcessInfo,
@@ -18,6 +17,7 @@ defmodule Jido.Harness.ZoiStructsTest do
     RunInfo,
     RunRequest,
     RunResult,
+    SessionCapabilities,
     SessionInfo,
     SessionRequest,
     StructuredOutput,

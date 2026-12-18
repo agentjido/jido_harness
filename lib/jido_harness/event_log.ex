@@ -2,8 +2,8 @@ defmodule Jido.Harness.EventLog do
   @moduledoc false
 
   alias Jido.Harness.{Buffer, ReplayStore}
-  alias Jido.Harness.ReplayStore.{Memory, Page, Record}
   alias Jido.Harness.ReplayStore.File, as: FileStore
+  alias Jido.Harness.ReplayStore.{Memory, Page, Record}
 
   @schema Zoi.struct(__MODULE__, %{
             module: Zoi.atom(),
@@ -200,10 +200,14 @@ defmodule Jido.Harness.EventLog do
   end
 
   defp valid_info?(%{oldest_sequence: oldest, latest_sequence: latest, retained_events: count, retained_bytes: bytes})
-       when is_integer(latest) and latest >= 0 and is_integer(count) and count >= 0 and is_integer(bytes) and bytes >= 0,
-       do: (is_nil(oldest) and count == 0) or (is_integer(oldest) and oldest > 0 and oldest <= latest and count > 0)
+       when is_integer(latest) and latest >= 0 and is_integer(count) and count >= 0 do
+    is_integer(bytes) and bytes >= 0 and valid_oldest?(oldest, latest, count)
+  end
 
   defp valid_info?(_info), do: false
+
+  defp valid_oldest?(nil, _latest, count), do: count == 0
+  defp valid_oldest?(oldest, latest, count), do: is_integer(oldest) and oldest > 0 and oldest <= latest and count > 0
 
   @doc "Returns the optional file directory for compatibility."
   @spec dir(t()) :: String.t() | nil

@@ -2,6 +2,7 @@ defmodule Jido.Harness.Adapters.Helpers do
   @moduledoc false
 
   alias Jido.Harness.{Capabilities, Error, ProcessInfo, ProcessManager, ProviderStatus}
+  alias Jido.Harness.ProcessSpec
 
   @maximum_timeout_ms 2_147_483_647
 
@@ -35,7 +36,7 @@ defmodule Jido.Harness.Adapters.Helpers do
     capabilities = Keyword.get(options, :capabilities, %Capabilities{})
 
     status =
-      case Jido.Harness.ProcessSpec.resolve_executable(executable) do
+      case ProcessSpec.resolve_executable(executable) do
         {:ok, path} ->
           with {:ok, output} <- probe(path, version_argv, options),
                :ok <- compatibility_probe(path, options) do
@@ -130,35 +131,36 @@ defmodule Jido.Harness.Adapters.Helpers do
     script = Path.join(directory, "install.sh")
     timeout = Keyword.get(options, :timeout, 300_000)
 
-    with :ok <- File.mkdir(directory) do
-      try do
-        with {:ok, download_output} <-
-               run_install_process(
-                 provider,
-                 %{
-                   executable: "curl",
-                   argv: [
-                     "--fail",
-                     "--silent",
-                     "--show-error",
-                     "--location",
-                     "--proto-redir",
-                     "=https",
-                     url,
-                     "--output",
-                     script
-                   ]
-                 },
-                 timeout
-               ),
-             {:ok, install_output} <-
-               run_install_process(provider, %{executable: "bash", argv: [script]}, timeout) do
-          {:ok, %{provider: provider, status: :installed, output: download_output <> install_output}}
+    case File.mkdir(directory) do
+      :ok ->
+        try do
+          with {:ok, download_output} <-
+                 run_install_process(
+                   provider,
+                   %{
+                     executable: "curl",
+                     argv: [
+                       "--fail",
+                       "--silent",
+                       "--show-error",
+                       "--location",
+                       "--proto-redir",
+                       "=https",
+                       url,
+                       "--output",
+                       script
+                     ]
+                   },
+                   timeout
+                 ),
+               {:ok, install_output} <-
+                 run_install_process(provider, %{executable: "bash", argv: [script]}, timeout) do
+            {:ok, %{provider: provider, status: :installed, output: download_output <> install_output}}
+          end
+        after
+          File.rm_rf(directory)
         end
-      after
-        File.rm_rf(directory)
-      end
-    else
+
       {:error, reason} ->
         {:error,
          Error.new(:process, "could not create provider installation directory",

@@ -9,8 +9,9 @@ if Code.ensure_loaded?(Jido.Agent.Extension) do
     runtime exits.
     """
 
-    alias Jido.Harness.{Registry, SessionManager, SessionRequest}
     alias Jido.Harness.Plugin.{Command, Dispatch, Runtime}
+    alias Jido.Harness.{Registry, SessionManager, SessionRequest}
+    alias Jido.Plugin.Config
     alias Spark.Dsl.Extension
 
     @options [
@@ -67,7 +68,7 @@ if Code.ensure_loaded?(Jido.Agent.Extension) do
 
     @impl Jido.Plugin
     def child_spec(init) do
-      with {:ok, config} <- Jido.Plugin.Config.resolve(Map.new(init.options)),
+      with {:ok, config} <- Config.resolve(Map.new(init.options)),
            {:ok, request} <- SessionRequest.new(config),
            {:ok, adapter} <- Registry.lookup(request.provider),
            {:ok, %{acp_agent: %Jido.Harness.ACPAgentSpec{} = acp} = spec} <- Registry.spec(request.provider),

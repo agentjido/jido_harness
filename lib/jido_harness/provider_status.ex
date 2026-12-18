@@ -8,6 +8,7 @@ defmodule Jido.Harness.ProviderStatus do
   """
 
   alias Jido.Harness.{ACPAgentSpec, Capabilities}
+  alias Jido.Harness.Error
 
   @schema Zoi.struct(
             __MODULE__,
@@ -44,7 +45,7 @@ defmodule Jido.Harness.ProviderStatus do
         {:ok, status}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid provider status", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid provider status", details: %{reason: inspect(reason)})}
     end
   end
 

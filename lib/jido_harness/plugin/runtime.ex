@@ -3,8 +3,8 @@ if Code.ensure_loaded?(Jido.Agent.Extension) do
     @moduledoc false
     use GenServer
 
-    alias Jido.Harness.{Error, Event, ID, Session, SessionInfo, TurnResult}
     alias Jido.{AgentServer, Signal}
+    alias Jido.Harness.{Error, Event, ID, Session, SessionInfo, TurnResult}
 
     @poll_ms 75
     @recent_limit 256
@@ -204,19 +204,23 @@ if Code.ensure_loaded?(Jido.Agent.Extension) do
       if gap? and page.next_cursor == page.latest_sequence do
         session = recover_results(%{session | replay_gap?: false})
 
-        case Session.info(session.id) do
-          {:ok, info} ->
-            session = if info.pending_approvals == 0, do: %{session | approvals: %{}}, else: session
-            if SessionInfo.terminal?(info), do: reset_session(session), else: session
-
-          {:error, :not_found} ->
-            reset_session(session)
-
-          {:error, _reason} ->
-            exit(:harness_session_info_failed)
-        end
+        sync_replayed_session(session)
       else
         session
+      end
+    end
+
+    defp sync_replayed_session(session) do
+      case Session.info(session.id) do
+        {:ok, info} ->
+          session = if info.pending_approvals == 0, do: %{session | approvals: %{}}, else: session
+          if SessionInfo.terminal?(info), do: reset_session(session), else: session
+
+        {:error, :not_found} ->
+          reset_session(session)
+
+        {:error, _reason} ->
+          exit(:harness_session_info_failed)
       end
     end
 

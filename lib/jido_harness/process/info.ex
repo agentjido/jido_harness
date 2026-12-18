@@ -1,6 +1,8 @@
 defmodule Jido.Harness.ProcessInfo do
   @moduledoc "A redacted snapshot of a managed OS process."
 
+  alias Jido.Harness.Error
+
   @states [:starting, :running, :stopping, :exited, :failed, :cancelled, :timed_out]
   @schema Zoi.struct(
             __MODULE__,
@@ -37,7 +39,7 @@ defmodule Jido.Harness.ProcessInfo do
         {:ok, info}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid process info", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid process info", details: %{reason: inspect(reason)})}
     end
   end
 

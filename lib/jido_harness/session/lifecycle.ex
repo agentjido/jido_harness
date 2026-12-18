@@ -4,6 +4,7 @@ defmodule Jido.Harness.Session.Lifecycle do
   alias Jido.Harness.{ApprovalResponse, Buffer, Error, Event, ID, TurnResult, Waiters}
   alias Jido.Harness.Session.{ActiveTurn, EventStore, State, Timers}
   alias Jido.Harness.SessionAdapters.ACP
+  alias Jido.Harness.TextTail
 
   @doc false
   @spec start_turn(State.t(), Jido.Harness.TurnRequest.t(), String.t()) ::
@@ -78,7 +79,7 @@ defmodule Jido.Harness.Session.Lifecycle do
       provider: state.provider,
       provider_session_id: state.provider_session_id,
       status: status,
-      text: Jido.Harness.TextTail.text(text),
+      text: TextTail.text(text),
       text_truncated?: text.truncated?,
       usage: active.usage,
       events: Enum.filter(Buffer.events(state.buffer), &(&1.turn_id == active.id)),
@@ -196,14 +197,10 @@ defmodule Jido.Harness.Session.Lifecycle do
   def handle_approval_request(state, event) do
     request_id = event.request_id || ID.generate("request")
     event = %{event | request_id: request_id}
-    active_turn_id = state.active && state.active.id
-
     # A native background callback can ask permission between harness turns.
     # Forward that session-level request to the host; a concrete old turn
     # still has no authority to ask after it ended.
-    stale =
-      event.turn_id != active_turn_id or stale_turn_event?(state, event) or
-        (is_nil(active_turn_id) and state.status not in [:idle, :awaiting_approval])
+    stale = stale_approval?(state, event)
 
     full =
       not Map.has_key?(state.pending_approvals, request_id) and
@@ -316,6 +313,13 @@ defmodule Jido.Harness.Session.Lifecycle do
 
   defp stale_turn_event?(_state, _event), do: false
 
+  defp stale_approval?(state, event) do
+    active_turn_id = state.active && state.active.id
+
+    event.turn_id != active_turn_id or stale_turn_event?(state, event) or
+      (is_nil(active_turn_id) and state.status not in [:idle, :awaiting_approval])
+  end
+
   defp retain_result(state, result) do
     bytes = :erlang.external_size(result)
 
@@ -328,7 +332,9 @@ defmodule Jido.Harness.Session.Lifecycle do
   end
 
   defp trim_results(state) do
-    if map_size(state.results) > state.request.max_retained_turns or state.result_bytes > state.request.max_result_bytes do
+    limits = state.request
+
+    if map_size(state.results) > limits.max_retained_turns or state.result_bytes > limits.max_result_bytes do
       {{:value, {id, bytes}}, order} = :queue.out(state.result_order)
 
       trim_results(%{

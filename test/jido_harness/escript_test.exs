@@ -4,6 +4,7 @@ defmodule Jido.Harness.EscriptTest do
   import Bitwise
 
   alias Jido.Harness.Error
+  alias Jido.Harness.Escript
 
   @child_code """
   [escript_path, cache_dir] = System.argv()
@@ -61,13 +62,13 @@ defmodule Jido.Harness.EscriptTest do
 
   test "rejects invalid options and calls after Harness starts", %{directory: directory} do
     assert {:error, %Error{category: :configuration, message: "escript bootstrap options must be a keyword list"}} =
-             Jido.Harness.Escript.bootstrap_native(:invalid)
+             Escript.bootstrap_native(:invalid)
 
     assert {:error, %Error{category: :configuration, message: "escript bootstrap options must be a keyword list"}} =
-             Jido.Harness.Escript.bootstrap_native([:invalid])
+             Escript.bootstrap_native([:invalid])
 
     assert {:error, %Error{category: :configuration, message: message}} =
-             Jido.Harness.Escript.bootstrap_native(escript_path: "unused", cache_dir: directory)
+             Escript.bootstrap_native(escript_path: "unused", cache_dir: directory)
 
     assert message =~ "native process manager is already started"
   end

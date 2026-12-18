@@ -2,7 +2,8 @@ defmodule Jido.Harness.Adapters.Amp do
   @moduledoc "Amp provider profile using the amp-acp adapter."
   @behaviour Jido.Harness.Adapter
 
-  alias Jido.Harness.{AdapterSpec, Adapters.Helpers, Capabilities}
+  alias Jido.Harness.ACPAgentSpec
+  alias Jido.Harness.{Adapters.Helpers, AdapterSpec, Capabilities}
 
   @impl true
   def spec do
@@ -13,7 +14,7 @@ defmodule Jido.Harness.Adapters.Amp do
       docs_url: "https://ampcode.com/manual",
       capabilities: %Capabilities{streaming?: true, usage?: true},
       acp_agent:
-        Jido.Harness.ACPAgentSpec.adapter("amp-acp", "amp-acp@0.9.0", %{
+        ACPAgentSpec.adapter("amp-acp", "amp-acp@0.9.0", %{
           maturity: :experimental,
           capabilities: %{load_session: false, multimodal: true, usage: true},
           turn_options: [:attachments, :content]

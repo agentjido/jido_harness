@@ -13,6 +13,7 @@ defmodule Jido.Harness.ReplayStore.File do
   @behaviour Jido.Harness.ReplayStore
 
   alias Jido.Harness.Journal
+  alias Jido.Harness.ReplayStore
   alias Jido.Harness.ReplayStore.{Page, Record}
 
   @schema Zoi.struct(__MODULE__, %{
@@ -123,9 +124,9 @@ defmodule Jido.Harness.ReplayStore.File do
     data = Jason.encode!(%{format_version: 1, latest_sequence: state.latest})
 
     with :ok <- Elixir.File.write(path <> ".tmp", data),
-         :ok <- Elixir.File.chmod(path <> ".tmp", 0o600),
-         :ok <- Elixir.File.rename(path <> ".tmp", path),
-         do: :ok
+         :ok <- Elixir.File.chmod(path <> ".tmp", 0o600) do
+      Elixir.File.rename(path <> ".tmp", path)
+    end
   end
 
   defp read_cursor(directory) do
@@ -164,15 +165,17 @@ defmodule Jido.Harness.ReplayStore.File do
 
   @impl true
   def read(state, cursor, limits) do
-    with :ok <- Jido.Harness.ReplayStore.validate_read(cursor, limits.max_events, limits.max_bytes) do
-      {records, journal} = Journal.replay(state.journal, cursor, limits.max_events + 1, limits.max_bytes)
-      state = %{state | journal: journal}
+    case ReplayStore.validate_read(cursor, limits.max_events, limits.max_bytes) do
+      :ok ->
+        {records, journal} = Journal.replay(state.journal, cursor, limits.max_events + 1, limits.max_bytes)
+        state = %{state | journal: journal}
 
-      if journal.failed? or journal.read_failed?,
-        do: {:error, :journal_unavailable, state},
-        else: {:ok, Page.build(records, cursor, info(state), limits), state}
-    else
-      {:error, reason} -> {:error, reason, state}
+        if journal.failed? or journal.read_failed?,
+          do: {:error, :journal_unavailable, state},
+          else: {:ok, Page.build(records, cursor, info(state), limits), state}
+
+      {:error, reason} ->
+        {:error, reason, state}
     end
   end
 

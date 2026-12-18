@@ -3,6 +3,8 @@ defmodule Jido.Harness.IntegrationCaseTest do
 
   import Jido.Harness.TestHelpers
 
+  alias Jido.Harness.IntegrationCase
+
   @soak_env [
     "JIDO_HARNESS_LIVE_SOAK_DURATION_MS",
     "JIDO_HARNESS_LIVE_SOAK_INTERVAL_MS",
@@ -36,7 +38,7 @@ defmodule Jido.Harness.IntegrationCaseTest do
              protocol: :acp,
              turns: 2,
              provider_session_id: "acp-fixture-session"
-           } = Jido.Harness.IntegrationCase.live_soak!(:test)
+           } = IntegrationCase.live_soak!(:test)
   end
 
   test "live soak is selected only by the explicit soak profile" do
@@ -55,9 +57,9 @@ defmodule Jido.Harness.IntegrationCaseTest do
 
     System.put_env("JIDO_HARNESS_INTEGRATION_STRICT", "true")
     System.put_env("JIDO_HARNESS_INTEGRATION_PROFILE", "contract")
-    assert Jido.Harness.IntegrationCase.skip_reason(:test, :soak) == "live soak profile not selected"
+    assert IntegrationCase.skip_reason(:test, :soak) == "live soak profile not selected"
 
     System.put_env("JIDO_HARNESS_INTEGRATION_PROFILE", "soak")
-    assert Jido.Harness.IntegrationCase.skip_reason(:test, :soak) == false
+    assert IntegrationCase.skip_reason(:test, :soak) == false
   end
 end

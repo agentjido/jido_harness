@@ -2,7 +2,8 @@ defmodule Jido.Harness.Adapters.Grok do
   @moduledoc "Grok CLI provider profile using its native ACP mode."
   @behaviour Jido.Harness.Adapter
 
-  alias Jido.Harness.{AdapterSpec, Adapters.Helpers, Capabilities}
+  alias Jido.Harness.ACPAgentSpec
+  alias Jido.Harness.{Adapters.Helpers, AdapterSpec, Capabilities}
 
   @impl true
   def spec do
@@ -13,7 +14,7 @@ defmodule Jido.Harness.Adapters.Grok do
       docs_url: "https://docs.x.ai/build/cli/reference",
       capabilities: %Capabilities{streaming?: true, resume?: true, usage?: true, native_cancel?: true},
       acp_agent:
-        Jido.Harness.ACPAgentSpec.native("grok", ["agent", "stdio"], %{
+        ACPAgentSpec.native("grok", ["agent", "stdio"], %{
           capabilities: %{load_session: true, usage: true}
         }),
       normalized_options: [:provider_session_id, :mcp_config],

@@ -3,8 +3,8 @@ defmodule Jido.Harness.Journal do
 
   require Logger
 
-  alias Jido.Harness.Redaction
   alias Jido.Harness.Journal.Index
+  alias Jido.Harness.Redaction
 
   @read_ahead 65_536
 
@@ -56,9 +56,8 @@ defmodule Jido.Harness.Journal do
            segment_bytes: Map.get(config, :segment_bytes, 8 * 1_024 * 1_024),
            disk_limit_bytes: Map.get(config, :disk_limit_bytes, 256 * 1_024 * 1_024),
            max_events: Map.get(config, :max_events, 1_000_000)
-         },
-         {:ok, state} <- load_or_create(state) do
-      {:ok, state}
+         } do
+      load_or_create(state)
     end
   end
 
@@ -141,16 +140,7 @@ defmodule Jido.Harness.Journal do
       if cursor >= state.latest_sequence do
         {:ok, initial}
       else
-        state.segments
-        |> Enum.sort_by(&elem(&1, 0))
-        |> Enum.filter(fn {_number, segment} -> segment.last > cursor end)
-        |> Enum.reduce_while({:ok, initial}, fn {_number, segment}, {:ok, acc} ->
-          case read_segment(segment, cursor, acc) do
-            {:ok, %{remaining: 0} = acc} -> {:halt, {:ok, acc}}
-            {:ok, acc} -> {:cont, {:ok, acc}}
-            {:error, _reason, _acc} = error -> {:halt, error}
-          end
-        end)
+        read_segments(state.segments, cursor, initial)
       end
 
     {events, state, stats} =
@@ -178,16 +168,33 @@ defmodule Jido.Harness.Journal do
     {events, state}
   end
 
+  defp read_segments(segments, cursor, initial) do
+    segments
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.filter(fn {_number, segment} -> segment.last > cursor end)
+    |> Enum.reduce_while({:ok, initial}, fn {_number, segment}, {:ok, acc} ->
+      case read_segment(segment, cursor, acc) do
+        {:ok, %{remaining: 0} = acc} -> {:halt, {:ok, acc}}
+        {:ok, acc} -> {:cont, {:ok, acc}}
+        {:error, _reason, _acc} = error -> {:halt, error}
+      end
+    end)
+  end
+
   defp read_segment(segment, cursor, acc) do
     case File.open(segment.path, [:read, :binary, :raw, read_ahead: @read_ahead], fn device ->
-           acc = %{acc | segments_opened: acc.segments_opened + 1}
-
-           case :file.position(device, Index.offset(segment, cursor)) do
-             {:ok, _offset} -> read_records(device, cursor, acc)
-             {:error, reason} -> {:error, reason, acc}
-           end
+           read_from_cursor(device, segment, cursor, acc)
          end) do
       {:ok, result} -> result
+      {:error, reason} -> {:error, reason, acc}
+    end
+  end
+
+  defp read_from_cursor(device, segment, cursor, acc) do
+    acc = %{acc | segments_opened: acc.segments_opened + 1}
+
+    case :file.position(device, Index.offset(segment, cursor)) do
+      {:ok, _offset} -> read_records(device, cursor, acc)
       {:error, reason} -> {:error, reason, acc}
     end
   end
@@ -200,14 +207,7 @@ defmodule Jido.Harness.Journal do
         acc = %{acc | decoded_records: acc.decoded_records + 1, read_bytes: acc.read_bytes + byte_size(line)}
 
         acc =
-          case Jason.decode(line) do
-            {:ok, %{"sequence" => sequence} = record} when is_integer(sequence) and sequence > acc.last_sequence ->
-              separator = if :binary.last(line) == ?\n, do: 1, else: 0
-              retain_record(acc, record, byte_size(line) - separator)
-
-            _other ->
-              acc
-          end
+          decode_record(line, acc)
 
         read_records(device, cursor, acc)
 
@@ -216,6 +216,17 @@ defmodule Jido.Harness.Journal do
 
       {:error, reason} ->
         {:error, reason, acc}
+    end
+  end
+
+  defp decode_record(line, acc) do
+    case Jason.decode(line) do
+      {:ok, %{"sequence" => sequence} = record} when is_integer(sequence) and sequence > acc.last_sequence ->
+        separator = if :binary.last(line) == ?\n, do: 1, else: 0
+        retain_record(acc, record, byte_size(line) - separator)
+
+      _other ->
+        acc
     end
   end
 
@@ -291,19 +302,7 @@ defmodule Jido.Harness.Journal do
             {number, ""} = Integer.parse(Path.basename(path, ".jsonl"))
 
             segment =
-              Enum.reduce(File.stream!(path, :line, []), Index.new(path), fn line, segment ->
-                sequence =
-                  case Jason.decode(line) do
-                    {:ok, %{"sequence" => sequence}}
-                    when is_integer(sequence) and sequence > segment.last and sequence > state.latest_sequence ->
-                      sequence
-
-                    _other ->
-                      nil
-                  end
-
-                Index.append(segment, sequence, byte_size(line))
-              end)
+              index_segment(path, state.latest_sequence)
 
             %{
               state
@@ -396,4 +395,20 @@ defmodule Jido.Harness.Journal do
 
   defp normalize_rm({:ok, _files}), do: :ok
   defp normalize_rm({:error, reason, _file}), do: {:error, reason}
+
+  defp index_segment(path, latest_sequence) do
+    Enum.reduce(File.stream!(path, :line, []), Index.new(path), fn line, segment ->
+      sequence =
+        case Jason.decode(line) do
+          {:ok, %{"sequence" => sequence}}
+          when is_integer(sequence) and sequence > segment.last and sequence > latest_sequence ->
+            sequence
+
+          _other ->
+            nil
+        end
+
+      Index.append(segment, sequence, byte_size(line))
+    end)
+  end
 end
