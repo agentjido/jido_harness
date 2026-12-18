@@ -1,6 +1,7 @@
 defmodule Mix.Tasks.JidoHarness.CheckTest do
   use ExUnit.Case, async: false
 
+  alias Jido.Harness.Adapters.Codex
   alias Jido.Harness.{AdapterSpec, Capabilities, ProviderStatus}
   alias Mix.Tasks.JidoHarness.Check
 
@@ -66,7 +67,7 @@ defmodule Mix.Tasks.JidoHarness.CheckTest do
   end
 
   test "provider selection is bounded by registered names and preserves order" do
-    specs = [MissingAdapter.spec(), Jido.Harness.Adapters.Codex.spec()]
+    specs = [MissingAdapter.spec(), Codex.spec()]
 
     assert Enum.map(Check.select_providers("codex,check_missing,codex", specs), & &1.provider) == [
              :codex,

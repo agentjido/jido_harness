@@ -3,6 +3,7 @@ defmodule Jido.Harness.ProcessWorker do
   use GenServer, restart: :temporary
 
   alias Jido.Harness.{Buffer, EventLog, ProcessEvent, ProcessInfo, Redaction, Waiters}
+  alias Jido.Harness.ProcessDriver
 
   @default_grace_ms 5_000
   @default_output_drain_ms 50
@@ -26,7 +27,7 @@ defmodule Jido.Harness.ProcessWorker do
       id: id,
       spec: spec,
       secrets: Redaction.prepare(Redaction.secrets_from_env(spec.env)),
-      driver: Application.get_env(:jido_harness, :process_driver) || Jido.Harness.ProcessDriver.default(),
+      driver: Application.get_env(:jido_harness, :process_driver) || ProcessDriver.default(),
       exec_pid: nil,
       os_pid: nil,
       status: :starting,

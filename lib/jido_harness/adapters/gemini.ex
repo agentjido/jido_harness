@@ -2,7 +2,8 @@ defmodule Jido.Harness.Adapters.Gemini do
   @moduledoc "Gemini CLI provider profile using its native ACP mode."
   @behaviour Jido.Harness.Adapter
 
-  alias Jido.Harness.{AdapterSpec, Adapters.Helpers, Capabilities}
+  alias Jido.Harness.ACPAgentSpec
+  alias Jido.Harness.{Adapters.Helpers, AdapterSpec, Capabilities}
 
   @impl true
   def spec do
@@ -20,7 +21,7 @@ defmodule Jido.Harness.Adapters.Gemini do
         native_cancel?: true
       },
       acp_agent:
-        Jido.Harness.ACPAgentSpec.native("gemini", ["--acp"], %{
+        ACPAgentSpec.native("gemini", ["--acp"], %{
           maturity: :experimental,
           capabilities: %{load_session: true, multimodal: true, dynamic_model: true, usage: true},
           turn_options: [:attachments, :content],

@@ -23,26 +23,26 @@ if Code.ensure_loaded?(Jido.Agent.Extension) do
     @doc false
     @spec parse(Signal.t()) :: {:ok, tuple()} | {:error, :invalid_harness_command}
     def parse(%Signal{type: @prefix <> operation, data: %{"request_id" => id} = data}) when is_binary(id) do
-      case {operation, Map.delete(data, "request_id")} do
-        {"prompt", %{"text" => text} = payload}
-        when map_size(payload) == 1 and is_binary(text) and byte_size(text) > 0 ->
-          command(id, {:prompt, id, text})
-
-        {"interrupt", %{"turn_id" => turn_id} = payload}
-        when map_size(payload) == 1 and is_binary(turn_id) and byte_size(turn_id) in 1..256 ->
-          command(id, {:interrupt, id, turn_id})
-
-        {"respond_approval", %{"approval_id" => approval_id, "decision" => decision} = payload}
-        when map_size(payload) == 2 and is_binary(approval_id) and byte_size(approval_id) in 1..256 and
-               decision in ["approve", "deny"] ->
-          command(id, {:respond_approval, id, approval_id, if(decision == "approve", do: :approve, else: :deny)})
-
-        _ ->
-          {:error, :invalid_harness_command}
-      end
+      parse_operation(operation, id, Map.delete(data, "request_id"))
     end
 
     def parse(_signal), do: {:error, :invalid_harness_command}
+
+    defp parse_operation("prompt", id, %{"text" => text} = payload)
+         when map_size(payload) == 1 and is_binary(text) and byte_size(text) > 0,
+         do: command(id, {:prompt, id, text})
+
+    defp parse_operation("interrupt", id, %{"turn_id" => turn_id} = payload)
+         when map_size(payload) == 1 and is_binary(turn_id) and byte_size(turn_id) in 1..256,
+         do: command(id, {:interrupt, id, turn_id})
+
+    defp parse_operation("respond_approval", id, %{"approval_id" => approval_id, "decision" => decision} = payload)
+         when map_size(payload) == 2 and is_binary(approval_id) and byte_size(approval_id) in 1..256 and
+                decision in ["approve", "deny"] do
+      command(id, {:respond_approval, id, approval_id, if(decision == "approve", do: :approve, else: :deny)})
+    end
+
+    defp parse_operation(_, _, _), do: {:error, :invalid_harness_command}
 
     defp command(id, command) when byte_size(id) in 1..256, do: {:ok, command}
     defp command(_id, _command), do: {:error, :invalid_harness_command}

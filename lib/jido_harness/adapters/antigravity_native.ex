@@ -5,7 +5,7 @@ defmodule Jido.Harness.Adapters.AntigravityNative do
   """
   @behaviour Jido.Harness.Adapter
 
-  alias Jido.Harness.{ACPAgentSpec, AdapterSpec, Adapters.Helpers, Capabilities}
+  alias Jido.Harness.{ACPAgentSpec, Adapters.Helpers, AdapterSpec, Capabilities}
 
   @install_url "https://antigravity.google/cli/install.sh"
 

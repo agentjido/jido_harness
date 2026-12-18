@@ -12,6 +12,8 @@ defmodule Jido.Harness.Event do
   [canonical event reference](event_reference.html).
   """
 
+  alias Jido.Harness.Error
+
   @types [
     :run_started,
     :run_completed,
@@ -111,7 +113,7 @@ defmodule Jido.Harness.Event do
         {:ok, event}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid harness event", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid harness event", details: %{reason: inspect(reason)})}
     end
   end
 

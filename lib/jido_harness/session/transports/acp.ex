@@ -4,6 +4,7 @@ defmodule Jido.Harness.SessionAdapters.ACPTransport do
 
   alias Arbor.ACP.Client
   alias Jido.Harness.{ApprovalResponse, Error, Event, ID, TurnRequest}
+  alias Jido.Harness.SessionAdapter
   alias Jido.Harness.SessionAdapters.ACP.{ArborACPHandler, ArborACPTransport}
   alias Jido.Harness.SessionAdapters.ACP.ArborACPTransport.Bridge
 
@@ -196,7 +197,7 @@ defmodule Jido.Harness.SessionAdapters.ACPTransport do
           raw: message
       }
 
-      Jido.Harness.SessionAdapter.emit(state.owner, event)
+      SessionAdapter.emit(state.owner, event)
     end)
 
     {:noreply, state |> Map.put(:pending_updates, pending_updates) |> maybe_finish_prompt()}
@@ -603,7 +604,7 @@ defmodule Jido.Harness.SessionAdapters.ACPTransport do
   defp event(type, payload), do: Event.new!(type: type, provider: :acp, payload: payload)
 
   defp emit(state, type, payload, options \\ []) do
-    Jido.Harness.SessionAdapter.emit(
+    SessionAdapter.emit(
       state.owner,
       Event.new!(
         type: type,
@@ -777,7 +778,7 @@ defmodule Jido.Harness.SessionAdapters.ACPTransport do
 
   defp set_model(client, provider_session_id, model) do
     case Client.set_config_option(client, provider_session_id, "model", model) do
-      {:error, %{"code" => -32601}} -> Client.set_model(client, provider_session_id, model)
+      {:error, %{"code" => -32_601}} -> Client.set_model(client, provider_session_id, model)
       result -> result
     end
   end

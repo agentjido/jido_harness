@@ -2,6 +2,7 @@ defmodule Jido.Harness.AdapterTest do
   use ExUnit.Case, async: true
 
   alias Jido.Harness.{ACPAgentSpec, Error, Registry, RequestResolver}
+  alias Jido.Harness.Adapters.Omp
 
   @profiles %{
     amp: {"amp-acp", :adapter, "amp-acp@0.9.0", []},
@@ -75,7 +76,7 @@ defmodule Jido.Harness.AdapterTest do
     assert {:error, %Error{provider: :omp, details: %{field: :system_prompt}}} =
              RequestResolver.resolve(:omp, %{prompt: "review", system_prompt: "unsupported"})
 
-    assert Jido.Harness.Adapters.Omp.acp_configuration(%{model: "provider/model", reasoning_effort: :high}) ==
+    assert Omp.acp_configuration(%{model: "provider/model", reasoning_effort: :high}) ==
              %{model: "provider/model", thinking: :high}
   end
 

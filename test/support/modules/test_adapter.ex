@@ -2,6 +2,7 @@ defmodule Jido.Harness.TestAdapter do
   @moduledoc false
   @behaviour Jido.Harness.Adapter
 
+  alias Jido.Harness.ACPAgentSpec
   alias Jido.Harness.{AdapterSpec, Capabilities, ProviderStatus}
 
   @impl true
@@ -11,7 +12,7 @@ defmodule Jido.Harness.TestAdapter do
       name: "Test fixture",
       executable: "fixture",
       acp_agent:
-        Jido.Harness.ACPAgentSpec.native("fixture-acp", [], %{
+        ACPAgentSpec.native("fixture-acp", [], %{
           capabilities: %{load_session: true, dynamic_model: true},
           configuration_options: [:model],
           session_provider_options: :adapter,
@@ -55,6 +56,7 @@ defmodule Jido.Harness.OwnedCLITestAdapter do
   @moduledoc false
   @behaviour Jido.Harness.Adapter
 
+  alias Jido.Harness.ACPAgentSpec
   alias Jido.Harness.{AdapterSpec, Capabilities}
 
   @impl true
@@ -63,7 +65,7 @@ defmodule Jido.Harness.OwnedCLITestAdapter do
       provider: :owned_cli,
       name: "Owned CLI test fixture",
       executable: "/bin/sleep",
-      acp_agent: Jido.Harness.ACPAgentSpec.native("fixture-acp", []),
+      acp_agent: ACPAgentSpec.native("fixture-acp", []),
       capabilities: %Capabilities{streaming?: true, native_cancel?: true},
       normalized_options: [],
       provider_options: []
@@ -78,6 +80,7 @@ defmodule Jido.Harness.LimitedTestAdapter do
   @moduledoc false
   @behaviour Jido.Harness.Adapter
 
+  alias Jido.Harness.ACPAgentSpec
   alias Jido.Harness.{AdapterSpec, Capabilities}
 
   @impl true
@@ -86,7 +89,7 @@ defmodule Jido.Harness.LimitedTestAdapter do
       provider: :limited,
       name: "Limited test fixture",
       executable: "fixture",
-      acp_agent: Jido.Harness.ACPAgentSpec.native("fixture-acp", []),
+      acp_agent: ACPAgentSpec.native("fixture-acp", []),
       capabilities: %Capabilities{},
       normalized_options: [],
       provider_options: []

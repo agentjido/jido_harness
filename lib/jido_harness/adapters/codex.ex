@@ -2,8 +2,9 @@ defmodule Jido.Harness.Adapters.Codex do
   @moduledoc "Codex provider profile using codex-acp."
   @behaviour Jido.Harness.Adapter
 
-  alias Jido.Harness.{AdapterSpec, Adapters.Helpers, Capabilities}
+  alias Jido.Harness.ACPAgentSpec
   alias Jido.Harness.Adapters.Codex.Isolation
+  alias Jido.Harness.{Adapters.Helpers, AdapterSpec, Capabilities}
 
   @impl true
   def spec do
@@ -23,7 +24,7 @@ defmodule Jido.Harness.Adapters.Codex do
         native_cancel?: true
       },
       acp_agent:
-        Jido.Harness.ACPAgentSpec.adapter("codex-acp", "@agentclientprotocol/codex-acp@2.10.0", %{
+        ACPAgentSpec.adapter("codex-acp", "@agentclientprotocol/codex-acp@2.10.0", %{
           capabilities: %{
             load_session: true,
             multimodal: true,

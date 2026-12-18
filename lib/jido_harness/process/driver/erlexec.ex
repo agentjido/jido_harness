@@ -2,6 +2,7 @@ defmodule Jido.Harness.ProcessDriver.Erlexec do
   @moduledoc false
   @behaviour Jido.Harness.ProcessDriver
 
+  alias Jido.Harness.Error
   alias Jido.Harness.ProcessSpec
 
   @impl true
@@ -17,12 +18,12 @@ defmodule Jido.Harness.ProcessDriver.Erlexec do
         |> add_env(spec.env_mode, spec.env)
 
       case :jido_harness_exec.run(command, options, spec.startup_timeout_ms) do
-        {:ok, _exec_pid, os_pid} = result ->
-          if spec.pty != false and not spec.stdin, do: :jido_harness_exec.send(os_pid, <<4>>)
+        {:ok, _exec_pid, os_pid} = result when spec.pty != false and not spec.stdin ->
+          :jido_harness_exec.send(os_pid, <<4>>)
           result
 
-        error ->
-          error
+        result ->
+          result
       end
     end
   end
@@ -31,7 +32,7 @@ defmodule Jido.Harness.ProcessDriver.Erlexec do
     if File.dir?(cwd) do
       :ok
     else
-      {:error, Jido.Harness.Error.validation("cwd must be an existing directory", details: %{cwd: cwd})}
+      {:error, Error.validation("cwd must be an existing directory", details: %{cwd: cwd})}
     end
   end
 

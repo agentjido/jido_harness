@@ -3,6 +3,7 @@ defmodule Jido.Harness.MemoryHarness do
 
   alias Jido.Harness.{Buffer, EventLog, SessionRequest, TurnRequest}
   alias Jido.Harness.Session.{ActiveTurn, Lifecycle, State}
+  alias Jido.Harness.SessionCapabilities
 
   def state(options \\ %{}) do
     %State{
@@ -11,7 +12,7 @@ defmodule Jido.Harness.MemoryHarness do
       request: SessionRequest.new!(options),
       adapter: Jido.Harness.Adapters.Claude,
       acp_agent: %{
-        capabilities: Jido.Harness.SessionCapabilities.new!(%{}),
+        capabilities: SessionCapabilities.new!(%{}),
         turn_options: [],
         turn_provider_options: []
       },

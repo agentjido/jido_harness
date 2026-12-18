@@ -2,6 +2,9 @@ defmodule Jido.Harness.ProcessManager do
   @moduledoc false
 
   alias Jido.Harness.{Await, CursorStream, ID, ProcessInfo, ProcessSpec, ProcessWorker}
+  alias Jido.Harness.Error
+  alias Jido.Harness.ReplayStore
+  alias Jido.Harness.Validation
 
   @max_replay_limit 10_000
 
@@ -28,8 +31,7 @@ defmodule Jido.Harness.ProcessManager do
         {:ok, id}
 
       {:error, reason} ->
-        {:error,
-         Jido.Harness.Error.new(:process, "could not start managed process", details: %{reason: inspect(reason)})}
+        {:error, Error.new(:process, "could not start managed process", details: %{reason: inspect(reason)})}
     end
   end
 
@@ -53,7 +55,7 @@ defmodule Jido.Harness.ProcessManager do
 
   @doc "Returns up to `limit` retained events after the supplied cursor."
   def replay_process(id, options \\ []) do
-    with {:ok, options} <- Jido.Harness.Validation.keyword_options(options),
+    with {:ok, options} <- Validation.keyword_options(options),
          cursor = Keyword.get(options, :cursor, 0),
          limit = Keyword.get(options, :limit, 100),
          :ok <- validate_replay(cursor, limit) do
@@ -63,14 +65,14 @@ defmodule Jido.Harness.ProcessManager do
 
   @doc "Returns an explicit replay page with bounded bytes and missing ranges."
   def replay_page_process(id, options \\ []) do
-    with {:ok, cursor, limits} <- Jido.Harness.ReplayStore.page_options(options) do
+    with {:ok, cursor, limits} <- ReplayStore.page_options(options) do
       call(id, {:replay_page, cursor, limits})
     end
   end
 
   @doc "Returns a pull-based process event stream starting at an optional cursor."
   def stream_process(id, options \\ []) do
-    with {:ok, options} <- Jido.Harness.Validation.keyword_options(options),
+    with {:ok, options} <- Validation.keyword_options(options),
          {:ok, _info} <- info_process(id) do
       {:ok,
        CursorStream.build(
@@ -123,20 +125,12 @@ defmodule Jido.Harness.ProcessManager do
 
   @doc "Waits for termination without cancelling the process when the wait times out."
   def await_process(id, timeout \\ :infinity) do
-    with :ok <- Jido.Harness.Validation.await_timeout(timeout) do
-      case info_process(id) do
-        {:ok, info} when timeout == 0 ->
-          if ProcessInfo.terminal?(info), do: {:ok, info}, else: {:error, :timeout}
-
-        {:ok, info} ->
-          if ProcessInfo.terminal?(info) do
-            {:ok, info}
-          else
-            Await.call(Jido.Harness.ProcessRegistry, id, &{:await, &1}, timeout)
-          end
-
-        error ->
-          error
+    with :ok <- Validation.await_timeout(timeout),
+         {:ok, info} <- info_process(id) do
+      cond do
+        ProcessInfo.terminal?(info) -> {:ok, info}
+        timeout == 0 -> {:error, :timeout}
+        true -> Await.call(Jido.Harness.ProcessRegistry, id, &{:await, &1}, timeout)
       end
     end
   end
@@ -145,7 +139,7 @@ defmodule Jido.Harness.ProcessManager do
   def send_input(id, data) when is_binary(data), do: call(id, {:input, data})
 
   def send_input(_id, _data),
-    do: {:error, Jido.Harness.Error.validation("process input must be binary data")}
+    do: {:error, Error.validation("process input must be binary data")}
 
   @doc "Closes standard input, or sends the PTY end-of-input character."
   def close_input(id), do: call(id, {:input, :eof})
@@ -161,7 +155,7 @@ defmodule Jido.Harness.ProcessManager do
 
   @doc "Builds an explicitly unsafe shell-backed specification. Built-in adapters never call this."
   def unsafe_shell_spec(command, options \\ []) when is_binary(command) do
-    with {:ok, options} <- Jido.Harness.Validation.keyword_options(options) do
+    with {:ok, options} <- Validation.keyword_options(options) do
       shell = System.find_executable("sh") || "/bin/sh"
       options |> Map.new() |> Map.merge(%{executable: shell, argv: ["-c", command]}) |> ProcessSpec.new()
     end
@@ -187,7 +181,7 @@ defmodule Jido.Harness.ProcessManager do
 
   defp validate_replay(cursor, limit) do
     {:error,
-     Jido.Harness.Error.validation("invalid replay cursor or limit",
+     Error.validation("invalid replay cursor or limit",
        details: %{cursor: cursor, limit: limit, max_limit: @max_replay_limit}
      )}
   end

@@ -11,14 +11,14 @@ defmodule Jido.Harness.Session.Timers do
     state = cancel_session_idle(state)
     token = make_ref()
     timer = Process.send_after(self(), {:session_timeout, :idle, token}, state.request.session_idle_timeout_ms)
-    %{state | session_idle_timer: timer, session_idle_token: token}
+    %{state | session_idle_timer: {timer, token}}
   end
 
   @doc false
   @spec cancel_session_idle(State.t()) :: State.t()
   def cancel_session_idle(state) do
     cancel(state.session_idle_timer)
-    %{state | session_idle_timer: nil, session_idle_token: nil}
+    %{state | session_idle_timer: nil}
   end
 
   @doc false
@@ -28,7 +28,7 @@ defmodule Jido.Harness.Session.Timers do
   def schedule_turn_runtime(state) do
     token = make_ref()
     timer = Process.send_after(self(), {:session_timeout, :runtime, token}, state.request.turn_runtime_timeout_ms)
-    %{state | turn_runtime_timer: timer, turn_runtime_token: token}
+    %{state | turn_runtime_timer: {timer, token}}
   end
 
   @doc false
@@ -40,7 +40,7 @@ defmodule Jido.Harness.Session.Timers do
     cancel(state.turn_idle_timer)
     token = make_ref()
     timer = Process.send_after(self(), {:session_timeout, :turn_idle, token}, state.request.turn_idle_timeout_ms)
-    %{state | turn_idle_timer: timer, turn_idle_token: token}
+    %{state | turn_idle_timer: {timer, token}}
   end
 
   @doc false
@@ -53,7 +53,8 @@ defmodule Jido.Harness.Session.Timers do
   end
 
   @doc false
-  @spec cancel(reference() | nil) :: :ok
+  @spec cancel(reference() | {reference(), reference()} | nil) :: :ok
+  def cancel({timer, _token}), do: cancel(timer)
   def cancel(nil), do: :ok
   def cancel(timer), do: Process.cancel_timer(timer, async: true, info: false)
 

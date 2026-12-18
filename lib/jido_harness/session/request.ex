@@ -1,6 +1,10 @@
 defmodule Jido.Harness.SessionRequest do
   @moduledoc "Validated provider-neutral configuration for an interactive session."
 
+  alias Jido.Harness.Error
+  alias Jido.Harness.RetentionOptions
+  alias Jido.Harness.Validation
+
   @approval_modes [:default, :prompt, :auto_edit, :auto_approve]
   @sandbox_modes [:default, :read_only, :workspace_write, :unrestricted]
   @reasoning_efforts [:off, :auto, :low, :medium, :high, :xhigh, :max]
@@ -83,10 +87,10 @@ defmodule Jido.Harness.SessionRequest do
   def new(attrs) when is_map(attrs) do
     with {:ok, attrs} <- normalize_keys(attrs),
          :ok <- validate_values(attrs),
-         {:ok, retention} <- Jido.Harness.RetentionOptions.normalize(Map.get(attrs, :retention, %{})),
+         {:ok, retention} <- RetentionOptions.normalize(Map.get(attrs, :retention, %{})),
          attrs = Map.put(attrs, :retention, retention),
          {:ok, request} <- parse(Map.put_new(attrs, :cwd, File.cwd!())),
-         :ok <- Jido.Harness.Validation.cwd(request.cwd) do
+         :ok <- Validation.cwd(request.cwd) do
       {:ok, request}
     end
   end
@@ -94,11 +98,11 @@ defmodule Jido.Harness.SessionRequest do
   def new(attrs) when is_list(attrs) do
     if Enum.all?(attrs, &match?({_, _}, &1)),
       do: new(Map.new(attrs)),
-      else: {:error, Jido.Harness.Error.validation("session request must be a map")}
+      else: {:error, Error.validation("session request must be a map")}
   end
 
   def new(other),
-    do: {:error, Jido.Harness.Error.validation("session request must be a map", details: %{value: inspect(other)})}
+    do: {:error, Error.validation("session request must be a map", details: %{value: inspect(other)})}
 
   def new!(attrs) do
     case new(attrs) do
@@ -137,20 +141,19 @@ defmodule Jido.Harness.SessionRequest do
             [:max_queued_turns, :max_queued_bytes, :max_retained_turns, :max_result_bytes, :max_pending_approvals],
             fn field -> Map.has_key?(attrs, field) and not (is_integer(attrs[field]) and attrs[field] > 0) end
           ) ->
-        {:error, Jido.Harness.Error.validation("#{field} must be a positive integer")}
+        {:error, Error.validation("#{field} must be a positive integer")}
 
       field = Enum.find(timeout_fields, &invalid_timeout?(Map.get(attrs, &1, :infinity))) ->
-        {:error, Jido.Harness.Error.validation("#{field} must be :infinity or a positive integer")}
+        {:error, Error.validation("#{field} must be :infinity or a positive integer")}
 
       not is_map(Map.get(attrs, :provider_options, %{})) ->
-        {:error, Jido.Harness.Error.validation("provider_options must be a map")}
+        {:error, Error.validation("provider_options must be a map")}
 
       not is_map(Map.get(attrs, :retention, %{})) ->
-        {:error, Jido.Harness.Error.validation("retention must be a map")}
+        {:error, Error.validation("retention must be a map")}
 
       shadow = Enum.find(Map.keys(Map.get(attrs, :provider_options, %{})), &shadows_normalized?/1) ->
-        {:error,
-         Jido.Harness.Error.validation("provider_options cannot shadow normalized fields", details: %{key: shadow})}
+        {:error, Error.validation("provider_options cannot shadow normalized fields", details: %{key: shadow})}
 
       true ->
         :ok
@@ -163,7 +166,7 @@ defmodule Jido.Harness.SessionRequest do
         {:ok, request}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid session request", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid session request", details: %{reason: inspect(reason)})}
     end
   end
 
@@ -174,5 +177,5 @@ defmodule Jido.Harness.SessionRequest do
   defp shadows_normalized?(_key), do: false
 
   defp unknown_key(key),
-    do: {:error, Jido.Harness.Error.validation("unknown session request option", details: %{key: key})}
+    do: {:error, Error.validation("unknown session request option", details: %{key: key})}
 end

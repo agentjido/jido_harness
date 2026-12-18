@@ -2,11 +2,13 @@ if Code.ensure_loaded?(Jido.Harness.Plugin) do
   Code.require_file("../../guides/recipes/agent_wrappers.exs", __DIR__)
 
   defmodule Jido.Harness.PluginTest.Reject do
+    alias Jido.Harness.Plugin.Command
+
     use Jido.Action, name: "reject_harness_turn", schema: Jido.Joi.map()
 
     @impl true
     def run(_params, _context) do
-      signal = Jido.Harness.Plugin.Command.prompt("rejected", "do not submit")
+      signal = Command.prompt("rejected", "do not submit")
       directive = %Jido.Harness.Plugin.Dispatch{signal: signal}
       {:ok, %{events: :invalid}, [directive]}
     end
@@ -33,8 +35,8 @@ if Code.ensure_loaded?(Jido.Harness.Plugin) do
     use Jido.Harness.AgentCase, async: false
 
     alias Jido.AgentServer
-    alias Jido.Harness.{Session, TestHelpers}
     alias Jido.Harness.Plugin.Command
+    alias Jido.Harness.{Session, TestHelpers}
 
     @moduletag :tmp_dir
 
