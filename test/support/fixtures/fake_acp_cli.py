@@ -179,6 +179,10 @@ for line in sys.stdin:
         session_id = message.get("params", {}).get("sessionId", session_id)
         send({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": session_id}})
     elif method == "session/prompt":
+        receipt_path = os.environ.get("HARNESS_FIXTURE_PROMPT_LOG")
+        if receipt_path:
+            with open(receipt_path, "a") as receipts:
+                receipts.write("session/prompt\n")
         text = " ".join(
             block.get("text", "")
             for block in message.get("params", {}).get("prompt", [])
