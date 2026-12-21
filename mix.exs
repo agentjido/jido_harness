@@ -19,6 +19,7 @@ defmodule Jido.Harness.MixProject do
      [
        "guides/runs.md",
        "guides/interactive_sessions.md",
+       "guides/recipes/turn_recovery.md",
        "guides/agent_plugin.md",
        "guides/managed_processes.md",
        "guides/recipes/policy_jobs.md"
