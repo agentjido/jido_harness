@@ -126,6 +126,11 @@ defmodule Jido.Harness.MixProject do
             Jido.Harness.ReplayStore,
             Jido.Harness.ReplayStore.Page
           ],
+          "Replay stores": [
+            Jido.Harness.ReplayStore.Memory,
+            Jido.Harness.ReplayStore.ETS,
+            Jido.Harness.ReplayStore.File
+          ],
           "Built-in adapters": [
             Jido.Harness.Adapters.Amp,
             Jido.Harness.Adapters.Antigravity,
@@ -139,11 +144,17 @@ defmodule Jido.Harness.MixProject do
             Jido.Harness.Adapters.Pi,
             Jido.Harness.Adapters.Zai
           ],
-          Testing: [Jido.Harness.IntegrationCase]
+          Testing: [Jido.Harness.IntegrationCase],
+          "Mix tasks": [Mix.Tasks.JidoHarness.Check, Mix.Tasks.JidoHarness.Chat]
         ],
         formatters: ["html"]
       ],
-      test_coverage: [tool: ExCoveralls, export: "cov"],
+      # Match coveralls.json: the vendored erlexec sources are upstream code.
+      test_coverage: [
+        tool: ExCoveralls,
+        export: "cov",
+        ignore_modules: [:jido_harness_exec, :jido_harness_exec_app, :jido_harness_exec_util]
+      ],
       dialyzer: [plt_add_apps: [:mix, :ex_unit]],
       # Hex packaging
       package: [
@@ -203,6 +214,11 @@ defmodule Jido.Harness.MixProject do
   defp elixirc_paths(:test), do: ["lib", "test/support/modules"]
   defp elixirc_paths(_), do: ["lib"]
 
+  # Plumbline requires Elixir 1.20. Keep the dependency in the lock on older versions.
+  defp plumbline_envs do
+    if Version.match?(System.version(), "~> 1.20"), do: [:dev, :test], else: []
+  end
+
   defp deps do
     [
       # Runtime
@@ -213,10 +229,11 @@ defmodule Jido.Harness.MixProject do
       {:arbor_acp, "~> 1.0.0-rc.1"},
 
       # Dev/Test
+      {:plumbline, "1.0.0-rc.1", only: plumbline_envs(), runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.31", only: :dev, runtime: false},
-      {:doctor, "~> 0.21", only: :dev, runtime: false},
+      {:doctor, "~> 0.21", only: [:dev, :test], runtime: false},
       {:excoveralls, "~> 0.18", only: [:dev, :test]},
       {:git_hooks, "~> 0.8", only: [:dev, :test], runtime: false},
       {:git_ops, "~> 2.9", only: :dev, runtime: false}
