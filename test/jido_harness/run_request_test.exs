@@ -66,6 +66,33 @@ defmodule Jido.Harness.RunRequestTest do
     end
   end
 
+  test "rejects malformed requests with the failing input" do
+    assert {:error, %Error{message: "request must be a map or keyword list", details: %{value: "42"}}} =
+             RunRequest.new(42)
+
+    assert {:error, %Error{message: "request must be a map or keyword list"}} = RunRequest.new([:prompt])
+
+    assert {:error, %Error{message: "unknown run request option", details: %{key: "temperature"}}} =
+             RunRequest.new(%{"prompt" => "hello", "temperature" => 1})
+
+    assert {:error, %Error{message: "unknown run request option", details: %{key: 1}}} =
+             RunRequest.new(%{1 => "hello"})
+
+    assert {:error, %Error{message: "prompt must be a non-empty string", details: %{field: :prompt}}} =
+             RunRequest.new(prompt: "  ")
+
+    assert {:error, %Error{message: "provider_options cannot shadow normalized fields", details: %{key: "cwd"}}} =
+             RunRequest.new(prompt: "hello", provider_options: %{"cwd" => "/tmp"})
+
+    assert {:error, %Error{message: "invalid run request"}} =
+             RunRequest.new(prompt: "hello", provider_options: %{1 => true})
+  end
+
+  test "new! returns the request or raises the validation error" do
+    assert %RunRequest{prompt: "hello"} = RunRequest.new!(prompt: "hello")
+    assert_raise Error, "unknown run request option", fn -> RunRequest.new!(prompt: "hello", mystery: true) end
+  end
+
   test "rejects invalid timeouts before execution" do
     assert {:error, %Error{category: :validation}} =
              RunRequest.new(prompt: "hello", runtime_timeout_ms: 0)

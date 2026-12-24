@@ -3,7 +3,9 @@ defmodule Jido.Harness.ProcessManagerTest do
 
   import Jido.Harness.TestHelpers
 
+  alias Jido.Harness.ProcessDriver.Erlexec
   alias Jido.Harness.ProcessManager
+  alias Jido.Harness.ProcessSpec
   alias Jido.Harness.{Signal, SignalFactory}
   alias Jido.Harness.TestHelpers
 
@@ -543,6 +545,128 @@ defmodule Jido.Harness.ProcessManagerTest do
     assert {:ok, %{state: :exited, exit_status: 0}} = Jido.Harness.Process.await(id, 5_000)
     assert {:ok, signals} = Jido.Harness.Process.replay(id, limit: 100)
     assert Enum.count(signals, &(Signal.kind(&1) == :process_stdout)) >= 2
+  end
+
+  describe "process specification validation" do
+    setup do
+      {:ok, spec: ProcessSpec.new!(%{executable: "/bin/echo"})}
+    end
+
+    test "rejects invalid fields on an already-built specification", %{spec: spec} do
+      invalid = [
+        {%{executable: " "}, "executable must be a non-empty string"},
+        {%{argv: ["ok", 1]}, "argv must be a list of strings"},
+        {%{env: %{"NAME" => 1}}, "env must use string names and string, false, or nil values"},
+        {%{env: %{name: "value"}}, "env must use string names and string, false, or nil values"},
+        {%{env_mode: :merge}, "env_mode must be :overlay or :replace"},
+        {%{stdin: :closed}, "stdin must be a boolean"},
+        {%{startup_timeout_ms: 0}, "startup_timeout_ms must be a positive integer"},
+        {%{runtime_timeout_ms: -5}, "runtime_timeout_ms must be :infinity or a positive integer"},
+        {%{idle_timeout_ms: "1s"}, "idle_timeout_ms must be :infinity or a positive integer"},
+        {%{metadata: [purpose: :test]}, "metadata and retention must be maps"}
+      ]
+
+      for {changes, message} <- invalid do
+        assert {:error, %Jido.Harness.Error{category: :validation, message: ^message}} =
+                 ProcessSpec.new(struct(spec, changes))
+      end
+
+      assert {:ok, %ProcessSpec{executable: "/bin/echo"}} = ProcessSpec.new(spec)
+    end
+
+    test "rejects values the schema cannot parse and non-map input" do
+      assert {:error, %Jido.Harness.Error{message: "invalid process specification", details: %{reason: _reason}}} =
+               ProcessSpec.new(%{executable: "/bin/echo", env_mode: :merge})
+
+      assert {:error,
+              %Jido.Harness.Error{message: "process specification must be a map", details: %{value: ~s("echo")}}} =
+               ProcessSpec.new("echo")
+
+      assert_raise Jido.Harness.Error, "unknown process option", fn ->
+        ProcessSpec.new!(%{executable: "/bin/echo", shell: true})
+      end
+
+      assert %ProcessSpec{argv: ["hi"], cwd: cwd} = ProcessSpec.new!(executable: "/bin/echo", argv: ["hi"])
+      assert cwd == File.cwd!()
+    end
+  end
+
+  describe "erlexec driver" do
+    test "signalling a process group that does not exist reports the kill failure" do
+      assert {:error, {:signal_failed, :sigterm, status, output}} = Erlexec.signal(2_000_000_000, :sigterm)
+      assert status != 0
+      assert is_binary(output)
+
+      assert {:error, {:signal_failed, 9, _status, _output}} = Erlexec.signal(2_000_000_000, 9)
+    end
+
+    test "a missing working directory is a validation error" do
+      spec = %{ProcessSpec.new!(%{executable: "/bin/echo"}) | cwd: "/nonexistent/jido-harness"}
+
+      assert {:error, %Jido.Harness.Error{category: :validation, details: %{cwd: "/nonexistent/jido-harness"}}} =
+               Erlexec.start(spec, self())
+    end
+
+    test "a PTY process without stdin receives end-of-input and exits" do
+      assert {:ok, id} = Jido.Harness.Process.start(%{executable: "/bin/cat", pty: true, stdin: false})
+      assert {:ok, %{state: :exited, exit_status: 0}} = Jido.Harness.Process.await(id, 5_000)
+    end
+  end
+
+  describe "process manager" do
+    test "lists, awaits, pages, and streams with default options" do
+      assert {:ok, id} = Jido.Harness.Process.start(%{executable: "/bin/echo", argv: ["defaults"], stdin: false})
+      assert {:ok, %{state: :exited}} = ProcessManager.await_process(id)
+
+      assert id in Enum.map(ProcessManager.list_processes(), & &1.process_id)
+      assert id in Enum.map(ProcessManager.list_processes(states: [:exited]), & &1.process_id)
+      refute id in Enum.map(ProcessManager.list_processes(states: [:running]), & &1.process_id)
+
+      assert {:ok, page} = ProcessManager.replay_page_process(id)
+      assert page.gaps == []
+      assert Enum.map(page.records, &Signal.kind/1) |> List.last() == :process_exited
+
+      assert {:ok, stream} = ProcessManager.stream_process(id)
+      assert Enum.any?(stream, &(SignalFactory.process_data(&1) == "defaults\n"))
+    end
+
+    test "a running process cannot be pruned" do
+      assert {:ok, id} = Jido.Harness.Process.start(%{executable: "/bin/cat", stdin: true})
+      assert {:error, :running} = Jido.Harness.Process.prune(id)
+      assert {:ok, %{state: state}} = Jido.Harness.Process.info(id)
+      assert state in [:starting, :running]
+    end
+
+    test "a second live reader is refused while another reader waits" do
+      assert {:ok, id} = Jido.Harness.Process.start(%{executable: "/bin/cat", stdin: true})
+      [{worker, _value}] = Registry.lookup(Jido.Harness.ProcessRegistry, id)
+
+      {:ok, first} = ProcessManager.live_stream_process(id)
+      reader = Task.async(fn -> Enum.take(first, 2) end)
+      await_worker_state(worker, &(not is_nil(&1.output_waiter)))
+
+      {:ok, second} = ProcessManager.live_stream_process(id)
+      assert {:live_output, :reader_busy} = catch_exit(Enum.take(second, 2))
+
+      assert :ok = Jido.Harness.Process.send_input(id, "unblock\n")
+      assert [started, stdout] = Task.await(reader)
+      assert Signal.kind(started) == :process_started
+      assert SignalFactory.process_data(stdout) == "unblock\n"
+    end
+
+    test "a waiter that exits is removed from the worker" do
+      assert {:ok, id} = Jido.Harness.Process.start(%{executable: "/bin/cat", stdin: true})
+      [{worker, _value}] = Registry.lookup(Jido.Harness.ProcessRegistry, id)
+
+      waiter = spawn(fn -> Jido.Harness.Process.await(id, :infinity) end)
+      await_worker_state(worker, &(map_size(&1.waiters) > 0))
+
+      Process.exit(waiter, :kill)
+      await_worker_state(worker, &(&1.waiters == %{}))
+
+      assert :ok = Jido.Harness.Process.close_input(id)
+      assert {:ok, %{state: :exited}} = Jido.Harness.Process.await(id, 5_000)
+    end
   end
 
   defp await_stdout_integer(id, attempts \\ 100)
