@@ -23,7 +23,7 @@ defmodule JidoHarnessEscriptFixture.MixProject do
     harness = {:jido_harness, path: System.get_env("JIDO_HARNESS_PACKAGE_PATH") || Path.expand("../../../..", __DIR__)}
 
     if System.get_env("JIDO_HARNESS_PACKAGE_WITH_ERLEXEC") == "1",
-      do: [harness, {:erlexec, "== 2.5.0"}],
+      do: [harness, {:erlexec, "== 2.7.0"}],
       else: [harness]
   end
 end
