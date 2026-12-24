@@ -1,6 +1,10 @@
 defmodule Jido.Harness.ProcessSpec do
   @moduledoc "A structured, shell-free specification for a managed OS process."
 
+  alias Jido.Harness.Error
+  alias Jido.Harness.RetentionOptions
+  alias Jido.Harness.Validation
+
   @keys [
     :executable,
     :argv,
@@ -59,24 +63,22 @@ defmodule Jido.Harness.ProcessSpec do
             validate(spec)
 
           {:error, reason} ->
-            {:error,
-             Jido.Harness.Error.validation("invalid process specification", details: %{reason: inspect(reason)})}
+            {:error, Error.validation("invalid process specification", details: %{reason: inspect(reason)})}
         end
 
       key ->
-        {:error, Jido.Harness.Error.validation("unknown process option", details: %{key: key})}
+        {:error, Error.validation("unknown process option", details: %{key: key})}
     end
   end
 
   def new(attrs) when is_list(attrs) do
     if Enum.all?(attrs, &match?({_, _}, &1)),
       do: new(Map.new(attrs)),
-      else: {:error, Jido.Harness.Error.validation("process specification must be a map")}
+      else: {:error, Error.validation("process specification must be a map")}
   end
 
   def new(other),
-    do:
-      {:error, Jido.Harness.Error.validation("process specification must be a map", details: %{value: inspect(other)})}
+    do: {:error, Error.validation("process specification must be a map", details: %{value: inspect(other)})}
 
   @spec new!(map() | keyword() | t()) :: t()
   @doc "Validates and constructs a process specification, raising on invalid input."
@@ -100,7 +102,7 @@ defmodule Jido.Harness.ProcessSpec do
     if is_binary(resolved) and File.exists?(resolved) do
       {:ok, resolved}
     else
-      {:error, Jido.Harness.Error.new(:process, "executable not found", details: %{executable: executable})}
+      {:error, Error.new(:process, "executable not found", details: %{executable: executable})}
     end
   end
 
@@ -112,8 +114,8 @@ defmodule Jido.Harness.ProcessSpec do
       not (is_list(spec.argv) and Enum.all?(spec.argv, &is_binary/1)) ->
         invalid("argv must be a list of strings")
 
-      Jido.Harness.Validation.cwd(spec.cwd) != :ok ->
-        Jido.Harness.Validation.cwd(spec.cwd)
+      Validation.cwd(spec.cwd) != :ok ->
+        Validation.cwd(spec.cwd)
 
       not is_map(spec.env) or not Enum.all?(spec.env, &valid_env?/1) ->
         invalid("env must use string names and string, false, or nil values")
@@ -140,7 +142,7 @@ defmodule Jido.Harness.ProcessSpec do
         invalid("metadata and retention must be maps")
 
       true ->
-        case Jido.Harness.RetentionOptions.normalize(spec.retention) do
+        case RetentionOptions.normalize(spec.retention) do
           {:ok, retention} -> {:ok, %{spec | retention: retention}}
           {:error, _reason} = error -> error
         end
@@ -150,5 +152,5 @@ defmodule Jido.Harness.ProcessSpec do
   defp valid_env?({key, value}), do: is_binary(key) and (is_binary(value) or value in [false, nil])
   defp invalid_timeout?(:infinity), do: false
   defp invalid_timeout?(value), do: not (is_integer(value) and value > 0)
-  defp invalid(message, details \\ %{}), do: {:error, Jido.Harness.Error.validation(message, details: details)}
+  defp invalid(message, details \\ %{}), do: {:error, Error.validation(message, details: details)}
 end

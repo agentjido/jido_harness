@@ -2,6 +2,8 @@ defmodule Jido.Harness.SessionManager do
   @moduledoc false
 
   alias Jido.Harness.{Await, CursorStream, Error, ID, Registry, SessionInfo, SessionRequest, SessionWorker}
+  alias Jido.Harness.ReplayStore
+  alias Jido.Harness.Validation
 
   @max_replay_limit 10_000
 
@@ -53,7 +55,7 @@ defmodule Jido.Harness.SessionManager do
 
   @doc "Validates the cursor and limit before requesting retained session Signals."
   def replay(id, options \\ []) do
-    with {:ok, options} <- Jido.Harness.Validation.keyword_options(options),
+    with {:ok, options} <- Validation.keyword_options(options),
          cursor = Keyword.get(options, :cursor, 0),
          limit = Keyword.get(options, :limit, 100),
          :ok <- validate_replay(cursor, limit),
@@ -62,14 +64,14 @@ defmodule Jido.Harness.SessionManager do
 
   @doc "Returns an explicit replay page with bounded bytes and missing ranges."
   def replay_page(id, options \\ []) do
-    with {:ok, cursor, limits} <- Jido.Harness.ReplayStore.page_options(options) do
+    with {:ok, cursor, limits} <- ReplayStore.page_options(options) do
       call(id, {:replay_page, cursor, limits})
     end
   end
 
   @doc "Builds a cursor stream for an existing session."
   def stream(id, options \\ []) do
-    with {:ok, options} <- Jido.Harness.Validation.keyword_options(options),
+    with {:ok, options} <- Validation.keyword_options(options),
          {:ok, _info} <- info(id) do
       {:ok,
        CursorStream.build(
@@ -102,7 +104,7 @@ defmodule Jido.Harness.SessionManager do
 
   @doc "Waits for a turn result without interrupting it when the wait expires."
   def await_turn(id, turn_id, timeout \\ :infinity) do
-    with :ok <- Jido.Harness.Validation.await_timeout(timeout) do
+    with :ok <- Validation.await_timeout(timeout) do
       case call(id, {:turn_result, turn_id}) do
         {:ok, result} -> {:ok, result}
         {:pending, _info} when timeout == 0 -> {:error, :timeout}

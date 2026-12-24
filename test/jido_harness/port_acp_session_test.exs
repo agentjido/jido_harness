@@ -4,6 +4,7 @@ defmodule Jido.Harness.PortACPSessionTest do
   # commands npm installs there are.
   use ExUnit.Case, async: false
 
+  alias Jido.Harness.Session
   alias Jido.Harness.TestHelpers
 
   setup do
@@ -33,14 +34,14 @@ defmodule Jido.Harness.PortACPSessionTest do
   end
 
   test "turns run, a long reply arrives whole, and closing ends the agent" do
-    assert {:ok, session_id} = Jido.Harness.Session.start(:kimi, %{})
+    assert {:ok, session_id} = Session.start(:kimi, %{})
     assert {:ok, %{provider_session_id: "acp-fixture-session"}} = await_ready(session_id)
 
-    assert {:ok, first} = Jido.Harness.Session.send_message(session_id, "first")
-    assert {:ok, %{status: :completed, text: "fixture-ok"}} = Jido.Harness.Session.await(session_id, first, 15_000)
+    assert {:ok, first} = Session.send_message(session_id, "first")
+    assert {:ok, %{status: :completed, text: "fixture-ok"}} = Session.await(session_id, first, 15_000)
 
-    assert {:ok, large} = Jido.Harness.Session.send_message(session_id, "large")
-    assert {:ok, %{status: :completed, text: text}} = Jido.Harness.Session.await(session_id, large, 15_000)
+    assert {:ok, large} = Session.send_message(session_id, "large")
+    assert {:ok, %{status: :completed, text: text}} = Session.await(session_id, large, 15_000)
     assert byte_size(text) == 10_000
 
     process =
@@ -49,7 +50,7 @@ defmodule Jido.Harness.PortACPSessionTest do
       end)
 
     assert %{state: :running} = process
-    assert :ok = Jido.Harness.Session.close(session_id)
+    assert :ok = Session.close(session_id)
     assert {:ok, %{state: state}} = Jido.Harness.Process.await(process.process_id, 20_000)
     assert state in [:exited, :cancelled, :failed]
   end
@@ -75,7 +76,7 @@ defmodule Jido.Harness.PortACPSessionTest do
   defp await_ready(_session_id, 0), do: flunk("session did not become ready")
 
   defp await_ready(session_id, attempts) do
-    case Jido.Harness.Session.info(session_id) do
+    case Session.info(session_id) do
       {:ok, %{state: :idle, provider_session_id: id} = info} when is_binary(id) ->
         {:ok, info}
 

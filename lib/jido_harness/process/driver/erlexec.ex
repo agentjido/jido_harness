@@ -2,6 +2,7 @@ defmodule Jido.Harness.ProcessDriver.Erlexec do
   @moduledoc false
   @behaviour Jido.Harness.ProcessDriver
 
+  alias Jido.Harness.Error
   alias Jido.Harness.ProcessSpec
 
   @impl true
@@ -31,7 +32,7 @@ defmodule Jido.Harness.ProcessDriver.Erlexec do
     if File.dir?(cwd) do
       :ok
     else
-      {:error, Jido.Harness.Error.validation("cwd must be an existing directory", details: %{cwd: cwd})}
+      {:error, Error.validation("cwd must be an existing directory", details: %{cwd: cwd})}
     end
   end
 

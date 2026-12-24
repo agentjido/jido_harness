@@ -1,6 +1,10 @@
 defmodule Jido.Harness.RunRequest do
   @moduledoc "Validated, provider-neutral request for a harness run."
 
+  alias Jido.Harness.Error
+  alias Jido.Harness.StructuredOutput
+  alias Jido.Harness.Validation
+
   @approval_modes [:default, :prompt, :auto_edit, :auto_approve]
   @sandbox_modes [:default, :read_only, :workspace_write, :unrestricted]
   @reasoning_efforts [:low, :medium, :high, :xhigh]
@@ -79,7 +83,7 @@ defmodule Jido.Harness.RunRequest do
          :ok <- validate_values(normalized),
          {:ok, request} <- parse(Map.put_new(normalized, :cwd, File.cwd!())),
          :ok <- validate_structured_output(request.structured_output),
-         :ok <- Jido.Harness.Validation.cwd(request.cwd) do
+         :ok <- Validation.cwd(request.cwd) do
       {:ok, request}
     end
   end
@@ -87,13 +91,11 @@ defmodule Jido.Harness.RunRequest do
   def new(attrs) when is_list(attrs) do
     if Enum.all?(attrs, &match?({_, _}, &1)),
       do: new(Map.new(attrs)),
-      else: {:error, Jido.Harness.Error.validation("request must be a map or keyword list")}
+      else: {:error, Error.validation("request must be a map or keyword list")}
   end
 
   def new(other),
-    do:
-      {:error,
-       Jido.Harness.Error.validation("request must be a map or keyword list", details: %{value: inspect(other)})}
+    do: {:error, Error.validation("request must be a map or keyword list", details: %{value: inspect(other)})}
 
   @spec new!(map() | keyword()) :: t()
   @doc "Validates a request, raising a normalized error on invalid input."
@@ -120,31 +122,30 @@ defmodule Jido.Harness.RunRequest do
     end)
   end
 
-  defp unknown_key(key), do: {:error, Jido.Harness.Error.validation("unknown run request option", details: %{key: key})}
+  defp unknown_key(key), do: {:error, Error.validation("unknown run request option", details: %{key: key})}
 
   defp validate_values(attrs) do
     cond do
       Map.has_key?(attrs, :prompt) and (not is_binary(attrs.prompt) or String.trim(attrs.prompt) == "") ->
-        {:error, Jido.Harness.Error.validation("prompt must be a non-empty string", details: %{field: :prompt})}
+        {:error, Error.validation("prompt must be a non-empty string", details: %{field: :prompt})}
 
       invalid_timeout?(Map.get(attrs, :runtime_timeout_ms, :infinity)) ->
-        {:error, Jido.Harness.Error.validation("runtime_timeout_ms must be :infinity or a positive integer")}
+        {:error, Error.validation("runtime_timeout_ms must be :infinity or a positive integer")}
 
       invalid_timeout?(Map.get(attrs, :idle_timeout_ms, :infinity)) ->
-        {:error, Jido.Harness.Error.validation("idle_timeout_ms must be :infinity or a positive integer")}
+        {:error, Error.validation("idle_timeout_ms must be :infinity or a positive integer")}
 
       invalid_timeout?(Map.get(attrs, :approval_timeout_ms, :infinity)) ->
-        {:error, Jido.Harness.Error.validation("approval_timeout_ms must be :infinity or a positive integer")}
+        {:error, Error.validation("approval_timeout_ms must be :infinity or a positive integer")}
 
       invalid_max_turns?(Map.get(attrs, :max_turns)) ->
-        {:error, Jido.Harness.Error.validation("max_turns must be a positive integer", details: %{field: :max_turns})}
+        {:error, Error.validation("max_turns must be a positive integer", details: %{field: :max_turns})}
 
       not is_map(Map.get(attrs, :provider_options, %{})) ->
-        {:error, Jido.Harness.Error.validation("provider_options must be a map", details: %{field: :provider_options})}
+        {:error, Error.validation("provider_options must be a map", details: %{field: :provider_options})}
 
       shadowed = Enum.find(Map.keys(Map.get(attrs, :provider_options, %{})), &provider_option_shadows?/1) ->
-        {:error,
-         Jido.Harness.Error.validation("provider_options cannot shadow normalized fields", details: %{key: shadowed})}
+        {:error, Error.validation("provider_options cannot shadow normalized fields", details: %{key: shadowed})}
 
       true ->
         :ok
@@ -166,12 +167,12 @@ defmodule Jido.Harness.RunRequest do
         {:ok, request}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid run request", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid run request", details: %{reason: inspect(reason)})}
     end
   end
 
   defp validate_structured_output(nil), do: :ok
 
   defp validate_structured_output(%Jido.Harness.StructuredOutput{} = output),
-    do: Jido.Harness.StructuredOutput.validate(output)
+    do: StructuredOutput.validate(output)
 end

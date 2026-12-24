@@ -2,8 +2,11 @@ defmodule Jido.Harness.RunManager do
   @moduledoc false
 
   alias Jido.Harness.{Await, CursorStream, Error, ID, Registry, RunInfo, RunWorker}
+  alias Jido.Harness.ReplayStore
   alias Jido.Harness.Run.ACP
   alias Jido.Harness.Session.RequestValidator
+  alias Jido.Harness.SessionManager
+  alias Jido.Harness.Validation
 
   @max_replay_limit 10_000
 
@@ -14,8 +17,8 @@ defmodule Jido.Harness.RunManager do
          {:ok, acp_agent} <- require_acp_agent(spec),
          request = %{request | provider: spec.provider},
          {:ok, session_request, turn_request} <- ACP.prepare(request, spec, acp_agent),
-         :ok <- Jido.Harness.SessionManager.validate_request(session_request, spec, acp_agent),
-         :ok <- Jido.Harness.SessionManager.validate_adapter_request(adapter, session_request),
+         :ok <- SessionManager.validate_request(session_request, spec, acp_agent),
+         :ok <- SessionManager.validate_adapter_request(adapter, session_request),
          :ok <-
            RequestValidator.validate_turn_request(
              %{provider: provider, adapter: adapter, acp_agent: acp_agent, request: session_request},
@@ -33,7 +36,7 @@ defmodule Jido.Harness.RunManager do
 
         {:error, reason} ->
           {:error,
-           Jido.Harness.Error.execution("could not start harness run",
+           Error.execution("could not start harness run",
              provider: provider,
              details: %{reason: inspect(reason)}
            )}
@@ -70,7 +73,7 @@ defmodule Jido.Harness.RunManager do
 
   @doc "Validates the cursor and limit before requesting retained run Signals."
   def replay(id, options \\ []) do
-    with {:ok, options} <- Jido.Harness.Validation.keyword_options(options),
+    with {:ok, options} <- Validation.keyword_options(options),
          cursor = Keyword.get(options, :cursor, 0),
          limit = Keyword.get(options, :limit, 100),
          :ok <- validate_replay(cursor, limit) do
@@ -80,14 +83,14 @@ defmodule Jido.Harness.RunManager do
 
   @doc "Returns an explicit replay page with bounded bytes and missing ranges."
   def replay_page(id, options \\ []) do
-    with {:ok, cursor, limits} <- Jido.Harness.ReplayStore.page_options(options) do
+    with {:ok, cursor, limits} <- ReplayStore.page_options(options) do
       call(id, {:replay_page, cursor, limits})
     end
   end
 
   @doc "Builds a cursor stream for an existing run."
   def stream(id, options \\ []) do
-    with {:ok, options} <- Jido.Harness.Validation.keyword_options(options),
+    with {:ok, options} <- Validation.keyword_options(options),
          {:ok, _info} <- info(id) do
       {:ok, CursorStream.build(&replay(id, cursor: &1, limit: &2), fn -> info(id) end, &RunInfo.terminal?/1, options)}
     end
@@ -95,7 +98,7 @@ defmodule Jido.Harness.RunManager do
 
   @doc "Waits for a run result without cancelling the run when the wait expires."
   def await(id, timeout \\ :infinity) do
-    with :ok <- Jido.Harness.Validation.await_timeout(timeout) do
+    with :ok <- Validation.await_timeout(timeout) do
       case call(id, :result) do
         {:ok, result} -> {:ok, result}
         {:pending, _info} when timeout == 0 -> {:error, :timeout}
@@ -130,7 +133,7 @@ defmodule Jido.Harness.RunManager do
 
   defp validate_replay(cursor, limit) do
     {:error,
-     Jido.Harness.Error.validation("invalid replay cursor or limit",
+     Error.validation("invalid replay cursor or limit",
        details: %{cursor: cursor, limit: limit, max_limit: @max_replay_limit}
      )}
   end

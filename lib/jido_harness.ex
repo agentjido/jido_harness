@@ -34,6 +34,7 @@ defmodule Jido.Harness do
   [normalization guide](normalization_and_data_model.html).
   """
 
+  alias Jido.Harness.Adapters.Helpers
   alias Jido.Harness.{AdapterSpec, Error, ProviderStatus, Registry, Run, RunRequest, RunResult, Validation}
 
   @version "3.0.0-rc.1"
@@ -129,7 +130,7 @@ defmodule Jido.Harness do
   defp install_acp_agent(_provider, %Jido.Harness.ACPAgentSpec{source: :native}, _options), do: {:ok, nil}
 
   defp install_acp_agent(provider, %Jido.Harness.ACPAgentSpec{source: :adapter, package: package}, options),
-    do: Jido.Harness.Adapters.Helpers.install_npm(provider, package, options)
+    do: Helpers.install_npm(provider, package, options)
 
   defp install_acp_agent(_provider, nil, _options), do: {:ok, nil}
 

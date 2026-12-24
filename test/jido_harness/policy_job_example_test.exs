@@ -3,8 +3,11 @@ Code.require_file("../../guides/recipes/policy_job.exs", __DIR__)
 defmodule Jido.Harness.PolicyJobExampleTest do
   use ExUnit.Case, async: false
 
-  alias Jido.Harness.{Signal, SignalFactory}
   alias Jido.Harness.Examples.PolicyJob
+  alias Jido.Harness.ProcessInfo
+  alias Jido.Harness.Session
+  alias Jido.Harness.SessionInfo
+  alias Jido.Harness.{Signal, SignalFactory}
   import Jido.Harness.TestHelpers
 
   setup context do
@@ -67,11 +70,11 @@ defmodule Jido.Harness.PolicyJobExampleTest do
   end
 
   defp assert_closed do
-    assert Enum.all?(Jido.Harness.Session.list(), &Jido.Harness.SessionInfo.terminal?/1)
+    assert Enum.all?(Session.list(), &SessionInfo.terminal?/1)
 
     Enum.each(Jido.Harness.Process.list(), fn info ->
       assert {:ok, final} = Jido.Harness.Process.await(info.process_id, 2_000)
-      assert Jido.Harness.ProcessInfo.terminal?(final)
+      assert ProcessInfo.terminal?(final)
     end)
   end
 end

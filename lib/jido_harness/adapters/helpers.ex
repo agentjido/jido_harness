@@ -2,6 +2,7 @@ defmodule Jido.Harness.Adapters.Helpers do
   @moduledoc false
 
   alias Jido.Harness.{Capabilities, Error, ProcessInfo, ProcessManager, ProviderStatus, Signal}
+  alias Jido.Harness.ProcessSpec
 
   @maximum_timeout_ms 2_147_483_647
 
@@ -35,7 +36,7 @@ defmodule Jido.Harness.Adapters.Helpers do
     capabilities = Keyword.get(options, :capabilities, %Capabilities{})
 
     status =
-      case Jido.Harness.ProcessSpec.resolve_executable(executable) do
+      case ProcessSpec.resolve_executable(executable) do
         {:ok, path} ->
           with {:ok, output} <- probe(path, version_argv, options),
                :ok <- compatibility_probe(path, options) do

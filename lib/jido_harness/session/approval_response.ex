@@ -1,6 +1,8 @@
 defmodule Jido.Harness.ApprovalResponse do
   @moduledoc "Validated response to an interactive provider approval request."
 
+  alias Jido.Harness.Error
+
   @schema Zoi.struct(
             __MODULE__,
             %{
@@ -30,14 +32,14 @@ defmodule Jido.Harness.ApprovalResponse do
         {:ok, response}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid approval response", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid approval response", details: %{reason: inspect(reason)})}
     end
   end
 
   def new(other),
     do:
       {:error,
-       Jido.Harness.Error.validation("approval response must be :approve, :deny, or a map",
+       Error.validation("approval response must be :approve, :deny, or a map",
          details: %{value: inspect(other)}
        )}
 

@@ -1,6 +1,8 @@
 defmodule Jido.Harness.FileReplayStoreTest do
   use Jido.Harness.ReplayStore.ContractCase, adapter: Jido.Harness.ReplayStore.File
 
+  alias Jido.Harness.ReplayProbe
+
   test "reopening an empty retained store preserves its sequence watermark", context do
     options = %{journal_dir: context.base, disk_limit_bytes: 100}
     adapter = Jido.Harness.ReplayStore.File
@@ -23,7 +25,7 @@ defmodule Jido.Harness.FileReplayStoreTest do
     bytes = Record.bytes(record(1))
 
     {{:ok, page, _handle}, stats} =
-      Jido.Harness.ReplayProbe.measure(fn -> adapter.read(handle, 0, limits(100, bytes)) end)
+      ReplayProbe.measure(fn -> adapter.read(handle, 0, limits(100, bytes)) end)
 
     assert page.records == [record(1)]
     assert page.next_cursor == 1
@@ -66,12 +68,14 @@ end
 defmodule Jido.Harness.ETSReplayStoreTest do
   use Jido.Harness.ReplayStore.ContractCase, adapter: Jido.Harness.ReplayStore.ETS
 
+  alias Jido.Harness.ReplayStore.ETS
+
   test "owner exit removes the private table" do
     parent = self()
 
     {pid, ref} =
       spawn_monitor(fn ->
-        {:ok, handle} = Jido.Harness.ReplayStore.ETS.open(%{kind: :run, id: "owner", format_version: 2}, %{})
+        {:ok, handle} = ETS.open(%{kind: :run, id: "owner", format_version: 2}, %{})
         send(parent, {:table, handle.data})
 
         receive do

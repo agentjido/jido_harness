@@ -2,8 +2,8 @@ defmodule Jido.Harness.SignalLog do
   @moduledoc false
 
   alias Jido.Harness.{Buffer, ReplayStore}
-  alias Jido.Harness.ReplayStore.{Memory, Page, Record}
   alias Jido.Harness.ReplayStore.File, as: FileStore
+  alias Jido.Harness.ReplayStore.{Memory, Page, Record}
 
   @schema Zoi.struct(__MODULE__, %{
             module: Zoi.atom(),

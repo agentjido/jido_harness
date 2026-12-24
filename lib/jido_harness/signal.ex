@@ -3,6 +3,7 @@ defmodule Jido.Harness.Signal do
 
   alias Jido.Harness.Adapter.Message
   alias Jido.Harness.Process.DriverMessage
+  alias Jido.Signal.Catalog
 
   @definitions %{
     run_started: Jido.Harness.Signal.Run.Started,
@@ -56,7 +57,7 @@ defmodule Jido.Harness.Signal do
 
   @doc "Returns a catalog that contains every Harness Signal definition."
   @spec catalog() :: Jido.Signal.Catalog.t()
-  def catalog, do: Jido.Signal.Catalog.new!(definitions())
+  def catalog, do: Catalog.new!(definitions())
 
   @doc "Returns the normalized Harness kind for a Signal."
   @spec kind(Jido.Signal.t()) :: atom() | nil

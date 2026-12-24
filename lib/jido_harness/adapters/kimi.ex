@@ -2,7 +2,8 @@ defmodule Jido.Harness.Adapters.Kimi do
   @moduledoc "Kimi Code provider profile using its native ACP mode."
   @behaviour Jido.Harness.Adapter
 
-  alias Jido.Harness.{AdapterSpec, Adapters.Helpers, Capabilities, Error}
+  alias Jido.Harness.ACPAgentSpec
+  alias Jido.Harness.{Adapters.Helpers, AdapterSpec, Capabilities, Error}
 
   @impl true
   def spec do
@@ -19,7 +20,7 @@ defmodule Jido.Harness.Adapters.Kimi do
         native_cancel?: true
       },
       acp_agent:
-        Jido.Harness.ACPAgentSpec.native("kimi", ["acp"], %{
+        ACPAgentSpec.native("kimi", ["acp"], %{
           env: %{"KIMI_CODE_NO_AUTO_UPDATE" => "1"},
           capabilities: %{load_session: true, multimodal: true},
           session_options: [:provider_session_id, :mcp_config, :model, :reasoning_effort],

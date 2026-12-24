@@ -1,6 +1,8 @@
 defmodule Jido.Harness.Adapter.Message do
   @moduledoc false
 
+  alias Jido.Harness.Error
+
   @types [
     :run_started,
     :run_completed,
@@ -67,7 +69,7 @@ defmodule Jido.Harness.Adapter.Message do
         {:ok, message}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid adapter message", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid adapter message", details: %{reason: inspect(reason)})}
     end
   end
 

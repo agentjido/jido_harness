@@ -4,6 +4,8 @@ defmodule Jido.Harness.ProcessWorker do
 
   alias Jido.Harness.{Buffer, ProcessInfo, Redaction, Signal, SignalLog, Waiters}
   alias Jido.Harness.Process.DriverMessage
+  alias Jido.Harness.ProcessDriver
+  alias Jido.Signal.Catalog
 
   @default_grace_ms 5_000
   @default_output_drain_ms 50
@@ -27,7 +29,7 @@ defmodule Jido.Harness.ProcessWorker do
       id: id,
       spec: spec,
       secrets: Redaction.prepare(Redaction.secrets_from_env(spec.env)),
-      driver: Application.get_env(:jido_harness, :process_driver) || Jido.Harness.ProcessDriver.default(),
+      driver: Application.get_env(:jido_harness, :process_driver) || ProcessDriver.default(),
       exec_pid: nil,
       os_pid: nil,
       status: :starting,
@@ -284,7 +286,7 @@ defmodule Jido.Harness.ProcessWorker do
   defp record_to_signal(_id, %Jido.Signal{} = signal), do: signal
 
   defp record_to_signal(_id, %{"format_version" => 2, "signal" => wire}) do
-    {:ok, signal} = Jido.Signal.Catalog.decode(Signal.catalog(), wire)
+    {:ok, signal} = Catalog.decode(Signal.catalog(), wire)
     signal
   end
 

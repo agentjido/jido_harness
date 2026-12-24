@@ -1,6 +1,8 @@
 defmodule Jido.Harness.Amp.OrbRequest do
   @moduledoc "Validated input for a new Amp Orb thread."
 
+  alias Jido.Harness.Error
+
   @keys [
     :prompt,
     :project,
@@ -63,12 +65,11 @@ defmodule Jido.Harness.Amp.OrbRequest do
   def new(attrs) when is_list(attrs) do
     if Keyword.keyword?(attrs),
       do: new(Map.new(attrs)),
-      else: {:error, Jido.Harness.Error.validation("Amp Orb request must be a map or keyword list")}
+      else: {:error, Error.validation("Amp Orb request must be a map or keyword list")}
   end
 
   def new(other) do
-    {:error,
-     Jido.Harness.Error.validation("Amp Orb request must be a map or keyword list", details: %{value: inspect(other)})}
+    {:error, Error.validation("Amp Orb request must be a map or keyword list", details: %{value: inspect(other)})}
   end
 
   @doc "Validates an Amp Orb request, or raises an error."
@@ -99,7 +100,7 @@ defmodule Jido.Harness.Amp.OrbRequest do
   defp normalize_visibility(%{visibility: value} = attrs) when is_binary(value) do
     case Map.fetch(@visibility_strings, value) do
       {:ok, visibility} -> {:ok, %{attrs | visibility: visibility}}
-      :error -> {:error, Jido.Harness.Error.validation("invalid Amp thread visibility", details: %{visibility: value})}
+      :error -> {:error, Error.validation("invalid Amp thread visibility", details: %{visibility: value})}
     end
   end
 
@@ -111,10 +112,10 @@ defmodule Jido.Harness.Amp.OrbRequest do
 
     cond do
       field = Enum.find(string_fields, &invalid_string?(Map.get(attrs, &1), &1 == :prompt)) ->
-        {:error, Jido.Harness.Error.validation("#{field} must be a non-empty string")}
+        {:error, Error.validation("#{field} must be a non-empty string")}
 
       field = Enum.find(list_fields, &invalid_string_list?(Map.get(attrs, &1, []))) ->
-        {:error, Jido.Harness.Error.validation("#{field} must contain non-empty strings")}
+        {:error, Error.validation("#{field} must contain non-empty strings")}
 
       true ->
         :ok
@@ -133,10 +134,10 @@ defmodule Jido.Harness.Amp.OrbRequest do
         {:ok, request}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid Amp Orb request", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid Amp Orb request", details: %{reason: inspect(reason)})}
     end
   end
 
   defp unknown_key(key),
-    do: {:error, Jido.Harness.Error.validation("unknown Amp Orb request option", details: %{key: key})}
+    do: {:error, Error.validation("unknown Amp Orb request option", details: %{key: key})}
 end

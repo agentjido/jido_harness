@@ -7,6 +7,8 @@ defmodule Jido.Harness.TurnResult do
   `Jido.Harness.RunResult` while retaining session and turn identity.
   """
 
+  alias Jido.Harness.Error
+
   @schema Zoi.struct(
             __MODULE__,
             %{
@@ -41,7 +43,7 @@ defmodule Jido.Harness.TurnResult do
         {:ok, result}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid turn result", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid turn result", details: %{reason: inspect(reason)})}
     end
   end
 

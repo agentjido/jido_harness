@@ -1,10 +1,14 @@
 defmodule Jido.Harness.ACPProviderTest do
   use ExUnit.Case, async: false
 
+  alias Jido.Harness.Run
+  alias Jido.Harness.Session
+  alias Jido.Harness.SessionRequest
   alias Jido.Harness.{Signal, SignalFactory}
+  alias Jido.Harness.TestHelpers
 
   setup do
-    acp_fixture = Jido.Harness.TestHelpers.fixture_path("fake_acp_cli.py")
+    acp_fixture = TestHelpers.fixture_path("fake_acp_cli.py")
     original = Application.get_env(:jido_harness, :provider_config, %{})
 
     provider_config =
@@ -14,8 +18,8 @@ defmodule Jido.Harness.ACPProviderTest do
     Application.put_env(:jido_harness, :provider_config, Map.merge(original, provider_config))
 
     on_exit(fn ->
-      Jido.Harness.TestHelpers.cleanup_runs()
-      Jido.Harness.TestHelpers.cleanup_sessions()
+      TestHelpers.cleanup_runs()
+      TestHelpers.cleanup_sessions()
       Application.put_env(:jido_harness, :provider_config, original)
     end)
 
@@ -58,7 +62,7 @@ defmodule Jido.Harness.ACPProviderTest do
 
   test "Codex isolation defaults, string keys, and unsupported adapters are explicit" do
     alias Jido.Harness.Adapters.Codex
-    assert {:ok, request} = Jido.Harness.SessionRequest.new(%{})
+    assert {:ok, request} = SessionRequest.new(%{})
     assert {:ok, %{}} = Codex.acp_env(request, %{})
     assert {:ok, result} = Jido.Harness.run(:codex, "fixture", await_timeout: 5_000)
     assert result.status == :completed
@@ -82,20 +86,20 @@ defmodule Jido.Harness.ACPProviderTest do
 
   test "Codex validates isolation values and rejects ephemeral resume before startup" do
     assert {:error, %Jido.Harness.Error{category: :validation}} =
-             Jido.Harness.Run.start(:codex, %{prompt: "fixture", provider_options: %{ephemeral: "true"}})
+             Run.start(:codex, %{prompt: "fixture", provider_options: %{ephemeral: "true"}})
 
     assert {:error, %Jido.Harness.Error{category: :validation}} =
-             Jido.Harness.Session.start(:codex, %{provider_options: %{ephemeral: "true"}})
+             Session.start(:codex, %{provider_options: %{ephemeral: "true"}})
 
     assert {:error, %Jido.Harness.Error{message: "ephemeral Codex execution cannot resume a session"}} =
-             Jido.Harness.Run.start(:codex, %{
+             Run.start(:codex, %{
                prompt: "fixture",
                provider_session_id: "saved",
                provider_options: %{ephemeral: true}
              })
 
     assert {:error, %Jido.Harness.Error{message: "ephemeral Codex execution cannot resume a session"}} =
-             Jido.Harness.Session.start(:codex, %{provider_session_id: "saved", provider_options: %{ephemeral: true}})
+             Session.start(:codex, %{provider_session_id: "saved", provider_options: %{ephemeral: true}})
   end
 
   test "Codex rejects malformed isolation reports without dispatching a task" do
@@ -137,11 +141,11 @@ defmodule Jido.Harness.ACPProviderTest do
 
     assert {:ok, result} = Jido.Harness.run(:opencode, "fixture", model: "initial", env: env, await_timeout: 5_000)
     assert result.status == :completed
-    assert {:ok, session} = Jido.Harness.Session.start(:opencode, %{model: "initial", env: env})
+    assert {:ok, session} = Session.start(:opencode, %{model: "initial", env: env})
     assert {:ok, _info} = await_ready(session)
-    assert :ok = Jido.Harness.Session.configure(session, %{model: "changed"})
-    assert {:ok, turn} = Jido.Harness.Session.send_message(session, "fixture")
-    assert {:ok, %{status: :completed}} = Jido.Harness.Session.await(session, turn, 5_000)
+    assert :ok = Session.configure(session, %{model: "changed"})
+    assert {:ok, turn} = Session.send_message(session, "fixture")
+    assert {:ok, %{status: :completed}} = Session.await(session, turn, 5_000)
 
     calls = log |> File.read!() |> String.split("\n", trim: true) |> Enum.map(&Jason.decode!/1)
     assert Enum.map(calls, & &1["method"]) == List.duplicate("session/set_config_option", 3)
@@ -160,30 +164,30 @@ defmodule Jido.Harness.ACPProviderTest do
     assert result.status == :completed
 
     assert {:ok, session} =
-             Jido.Harness.Session.start(:opencode, %{env: %{"HARNESS_FIXTURE_CONFIGURATION_PROTOCOL" => "invalid"}})
+             Session.start(:opencode, %{env: %{"HARNESS_FIXTURE_CONFIGURATION_PROTOCOL" => "invalid"}})
 
     assert {:ok, _info} = await_ready(session)
 
     assert {:error, %{"code" => -32602, "message" => "Invalid model"}} =
-             Jido.Harness.Session.configure(session, %{model: "invalid"})
+             Session.configure(session, %{model: "invalid"})
   end
 
   test "results, journal replay, and streams share normalized native Signals" do
     assert {:ok, result} = Jido.Harness.run(:grok, "fixture", await_timeout: 5_000)
     signal = Enum.find(result.signals, &(Signal.kind(&1) == :output_text_delta))
     assert SignalFactory.payload(signal) == %{"text" => "fixture-ok"}
-    assert {:ok, replay} = Jido.Harness.Run.replay(result.run_id, limit: 100)
+    assert {:ok, replay} = Run.replay(result.run_id, limit: 100)
     replayed = Enum.find(replay, &(Signal.sequence(&1) == Signal.sequence(signal)))
     assert replayed == signal
-    assert {:ok, stream} = Jido.Harness.Run.stream(result.run_id, poll_interval_ms: 1)
+    assert {:ok, stream} = Run.stream(result.run_id, poll_interval_ms: 1)
     streamed = Enum.find(stream, &(Signal.sequence(&1) == Signal.sequence(signal)))
     assert streamed == signal
   end
 
   test "all finite provider runs use the same ACP interface" do
     Enum.each([:amp, :antigravity, :claude, :codex, :cursor, :gemini, :grok, :zai], fn provider ->
-      assert {:ok, run_id} = Jido.Harness.Run.start(provider, %{prompt: "fixture"})
-      assert {:ok, result} = Jido.Harness.Run.await(run_id, 5_000)
+      assert {:ok, run_id} = Run.start(provider, %{prompt: "fixture"})
+      assert {:ok, result} = Run.await(run_id, 5_000)
       assert result.status == :completed
       assert result.text == "fixture-ok"
       assert result.provider_session_id == "acp-fixture-session"
@@ -208,27 +212,27 @@ defmodule Jido.Harness.ACPProviderTest do
   end
 
   test "stateful sessions use the same ACP interface as finite runs" do
-    assert {:ok, session_id} = Jido.Harness.Session.start(:gemini)
-    assert {:ok, first_turn} = Jido.Harness.Session.send_message(session_id, "first")
-    assert {:ok, first} = Jido.Harness.Session.await(session_id, first_turn, 5_000)
+    assert {:ok, session_id} = Session.start(:gemini)
+    assert {:ok, first_turn} = Session.send_message(session_id, "first")
+    assert {:ok, first} = Session.await(session_id, first_turn, 5_000)
     assert first.status == :completed
     assert first.provider_session_id == "acp-fixture-session"
 
-    assert {:ok, second_turn} = Jido.Harness.Session.send_message(session_id, "second")
-    assert {:ok, second} = Jido.Harness.Session.await(session_id, second_turn, 5_000)
+    assert {:ok, second_turn} = Session.send_message(session_id, "second")
+    assert {:ok, second} = Session.await(session_id, second_turn, 5_000)
     assert second.status == :completed
     assert second.provider_session_id == "acp-fixture-session"
   end
 
   test "a native ACP provider has one terminal run event" do
-    assert {:ok, run_id} = Jido.Harness.Run.start(:grok, %{prompt: "fixture"})
-    assert {:ok, result} = Jido.Harness.Run.await(run_id, 5_000)
+    assert {:ok, run_id} = Run.start(:grok, %{prompt: "fixture"})
+    assert {:ok, result} = Run.await(run_id, 5_000)
 
     assert result.status == :completed
     assert result.text == "fixture-ok"
     assert result.error == nil
 
-    assert {:ok, signals} = Jido.Harness.Run.replay(run_id, limit: 100)
+    assert {:ok, signals} = Run.replay(run_id, limit: 100)
 
     refute Enum.any?(signals, &(Signal.kind(&1) == :run_failed))
     assert Enum.count(signals, &Signal.run_terminal?/1) == 1
@@ -239,7 +243,7 @@ defmodule Jido.Harness.ACPProviderTest do
   defp await_ready(_session, 0), do: {:error, :timeout}
 
   defp await_ready(session, attempts) do
-    case Jido.Harness.Session.info(session) do
+    case Session.info(session) do
       {:ok, %{state: :idle}} = result ->
         result
 

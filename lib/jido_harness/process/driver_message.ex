@@ -1,6 +1,8 @@
 defmodule Jido.Harness.Process.DriverMessage do
   @moduledoc false
 
+  alias Jido.Harness.Error
+
   @types [:started, :stdout, :stderr, :exited, :failed, :cancelled, :timed_out]
 
   @schema Zoi.struct(
@@ -40,5 +42,5 @@ defmodule Jido.Harness.Process.DriverMessage do
   end
 
   defp invalid(reason),
-    do: Jido.Harness.Error.validation("invalid process driver message", details: %{reason: inspect(reason)})
+    do: Error.validation("invalid process driver message", details: %{reason: inspect(reason)})
 end

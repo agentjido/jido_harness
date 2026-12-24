@@ -2,7 +2,8 @@ defmodule Jido.Harness.Adapters.Cursor do
   @moduledoc "Cursor CLI provider profile using its native ACP mode."
   @behaviour Jido.Harness.Adapter
 
-  alias Jido.Harness.{AdapterSpec, Adapters.Helpers, Capabilities}
+  alias Jido.Harness.ACPAgentSpec
+  alias Jido.Harness.{Adapters.Helpers, AdapterSpec, Capabilities}
 
   @install_url "https://cursor.com/install"
 
@@ -21,7 +22,7 @@ defmodule Jido.Harness.Adapters.Cursor do
         native_cancel?: true
       },
       acp_agent:
-        Jido.Harness.ACPAgentSpec.native("cursor-agent", ["acp"], %{
+        ACPAgentSpec.native("cursor-agent", ["acp"], %{
           auth_method: "cursor_login",
           maturity: :experimental,
           capabilities: %{load_session: true}

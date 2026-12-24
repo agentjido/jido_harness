@@ -2,6 +2,8 @@ defmodule Jido.Harness.RunManagerTest do
   use ExUnit.Case, async: false
 
   import Jido.Harness.TestHelpers
+  alias Jido.Harness.ProviderStatus
+  alias Jido.Harness.Run
   alias Jido.Harness.{Signal, SignalFactory}
 
   setup context do
@@ -12,9 +14,9 @@ defmodule Jido.Harness.RunManagerTest do
 
   test "returns normalized results with ordered replay and one terminal event" do
     assert {:ok, run_id} =
-             Jido.Harness.Run.start(:test, %{prompt: "ok", provider_session_id: "provider-session"})
+             Run.start(:test, %{prompt: "ok", provider_session_id: "provider-session"})
 
-    assert {:ok, result} = Jido.Harness.Run.await(run_id, 5_000)
+    assert {:ok, result} = Run.await(run_id, 5_000)
 
     assert result.run_id == run_id
     assert result.provider == :test
@@ -24,20 +26,20 @@ defmodule Jido.Harness.RunManagerTest do
     assert result.usage == %{"size" => 10, "used" => 3}
     assert Enum.count(result.signals, &Signal.terminal?/1) == 1
 
-    assert {:ok, replayed} = Jido.Harness.Run.replay(run_id, limit: 100)
+    assert {:ok, replayed} = Run.replay(run_id, limit: 100)
     assert Enum.map(replayed, &Signal.sequence/1) == Enum.to_list(1..length(replayed))
     assert Enum.count(replayed, &Signal.terminal?/1) == 1
     assert Signal.kind(List.first(replayed)) == :run_started
     assert Signal.kind(List.last(replayed)) == :run_completed
 
-    assert {:ok, stream} = Jido.Harness.Run.stream(run_id, poll_interval_ms: 1)
+    assert {:ok, stream} = Run.stream(run_id, poll_interval_ms: 1)
     assert Enum.map(Enum.to_list(stream), &Signal.sequence/1) == Enum.map(replayed, &Signal.sequence/1)
 
     assert {:error, %Jido.Harness.Error{category: :validation}} =
-             Jido.Harness.Run.replay(run_id, cursor: -1, limit: 100)
+             Run.replay(run_id, cursor: -1, limit: 100)
 
     assert {:error, %Jido.Harness.Error{category: :validation}} =
-             Jido.Harness.Run.replay(run_id, limit: 10_001)
+             Run.replay(run_id, limit: 10_001)
   end
 
   test "provider-emitted failures produce a normalized result error" do
@@ -76,7 +78,7 @@ defmodule Jido.Harness.RunManagerTest do
              )
 
     assert_process_failure(result, "fixture command failed")
-    assert {:ok, replay} = Jido.Harness.Run.replay(result.run_id, limit: 100)
+    assert {:ok, replay} = Run.replay(result.run_id, limit: 100)
     assert SignalFactory.payload(List.last(replay))["process"] == result.error.details.process
   end
 
@@ -90,7 +92,7 @@ defmodule Jido.Harness.RunManagerTest do
       assert {:ok, result} = Jido.Harness.run(:test, "fixture", await_timeout: 5_000)
       assert result.status == :completed
       assert result.usage == %{"size" => 10, "used" => 3}
-      assert :ok = Jido.Harness.Run.prune(result.run_id)
+      assert :ok = Run.prune(result.run_id)
     end
   end
 
@@ -104,8 +106,8 @@ defmodule Jido.Harness.RunManagerTest do
 
     assert Enum.count(result.signals, &(Signal.kind(&1) == :run_started)) == 1
     assert Enum.count(result.signals, &Signal.run_terminal?/1) == 1
-    assert {:ok, replayed} = Jido.Harness.Run.replay(result.run_id, limit: 100)
-    assert {:ok, stream} = Jido.Harness.Run.stream(result.run_id, poll_interval_ms: 1)
+    assert {:ok, replayed} = Run.replay(result.run_id, limit: 100)
+    assert {:ok, stream} = Run.stream(result.run_id, poll_interval_ms: 1)
 
     for signals <- [result.signals, replayed, Enum.to_list(stream)] do
       opened = Enum.find(signals, &(SignalFactory.payload(&1)["kind"] == "acp_session_configuration"))
@@ -142,7 +144,7 @@ defmodule Jido.Harness.RunManagerTest do
     assert denied.text == "denied"
 
     assert {:error, %Jido.Harness.Error{details: %{field: :approval_mode, protocol: :acp}}} =
-             Jido.Harness.Run.start(:test, %{prompt: "approval", approval_mode: :prompt})
+             Run.start(:test, %{prompt: "approval", approval_mode: :prompt})
   end
 
   test "retains a bounded text tail for large results and marks truncation" do
@@ -157,14 +159,14 @@ defmodule Jido.Harness.RunManagerTest do
     assert byte_size(result.text) == 256
     assert String.ends_with?(String.duplicate("0123456789", 1_000), result.text)
 
-    assert {:ok, events} = Jido.Harness.Run.replay(result.run_id, limit: 100)
+    assert {:ok, events} = Run.replay(result.run_id, limit: 100)
     assert Enum.any?(events, &(Signal.kind(&1) == :output_text_delta))
   end
 
   test "status exposes smoke readiness and lifecycle capabilities" do
     assert {:ok, status} = Jido.Harness.status(:test)
     assert status.smoke_ready
-    assert Jido.Harness.ProviderStatus.ready?(status)
+    assert ProviderStatus.ready?(status)
     assert status.capabilities.resume?
     refute status.capabilities.native_cancel?
   end
@@ -176,7 +178,7 @@ defmodule Jido.Harness.RunManagerTest do
     assert {:ok, status} = Jido.Harness.status(:test)
     assert status.smoke_ready
     refute status.session_ready
-    refute Jido.Harness.ProviderStatus.ready?(status)
+    refute ProviderStatus.ready?(status)
   end
 
   test "emits direct run and adapter lifecycle telemetry without request data" do
@@ -199,8 +201,8 @@ defmodule Jido.Harness.RunManagerTest do
 
     on_exit(fn -> :telemetry.detach(handler) end)
 
-    assert {:ok, run_id} = Jido.Harness.Run.start(:test, %{prompt: "secret prompt"})
-    assert {:ok, %{status: :completed}} = Jido.Harness.Run.await(run_id, 5_000)
+    assert {:ok, run_id} = Run.start(:test, %{prompt: "secret prompt"})
+    assert {:ok, %{status: :completed}} = Run.await(run_id, 5_000)
 
     for event <- [
           [:jido, :harness, :run, :start],
@@ -216,14 +218,14 @@ defmodule Jido.Harness.RunManagerTest do
   end
 
   test "await timeout does not cancel a run" do
-    assert {:ok, run_id} = Jido.Harness.Run.start(:test, %{prompt: "slow"})
-    assert {:error, :timeout} = Jido.Harness.Run.await(run_id, 10)
-    assert {:ok, %{state: :running}} = Jido.Harness.Run.info(run_id)
+    assert {:ok, run_id} = Run.start(:test, %{prompt: "slow"})
+    assert {:error, :timeout} = Run.await(run_id, 10)
+    assert {:ok, %{state: :running}} = Run.info(run_id)
 
     [{worker, _value}] = Registry.lookup(Jido.Harness.RunRegistry, run_id)
     assert eventually(fn -> :sys.get_state(worker).waiters == %{} end)
 
-    assert {:ok, %{status: :completed}} = Jido.Harness.Run.await(run_id, 5_000)
+    assert {:ok, %{status: :completed}} = Run.await(run_id, 5_000)
   end
 
   test "run survives its starting caller" do
@@ -231,16 +233,16 @@ defmodule Jido.Harness.RunManagerTest do
 
     {pid, monitor} =
       spawn_monitor(fn ->
-        send(parent, {:started, Jido.Harness.Run.start(:test, %{prompt: "slow"})})
+        send(parent, {:started, Run.start(:test, %{prompt: "slow"})})
       end)
 
     assert_receive {:started, {:ok, run_id}}, 1_000
     assert_receive {:DOWN, ^monitor, :process, ^pid, :normal}, 1_000
-    assert {:ok, %{status: :completed}} = Jido.Harness.Run.await(run_id, 5_000)
+    assert {:ok, %{status: :completed}} = Run.await(run_id, 5_000)
   end
 
   test "an abrupt run-worker crash stops its linked ACP task without retrying" do
-    assert {:ok, run_id} = Jido.Harness.Run.start(:test, %{prompt: "wait"})
+    assert {:ok, run_id} = Run.start(:test, %{prompt: "wait"})
     [{worker, _value}] = Registry.lookup(Jido.Harness.RunRegistry, run_id)
     %{task: %{pid: acp_task}} = :sys.get_state(worker)
     worker_monitor = Process.monitor(worker)
@@ -258,7 +260,7 @@ defmodule Jido.Harness.RunManagerTest do
     Application.put_env(:jido_harness, :providers, Map.put(providers, :owned_cli, Jido.Harness.OwnedCLITestAdapter))
     on_exit(fn -> Application.put_env(:jido_harness, :providers, providers) end)
 
-    assert {:ok, run_id} = Jido.Harness.Run.start(:owned_cli, %{prompt: "wait"})
+    assert {:ok, run_id} = Run.start(:owned_cli, %{prompt: "wait"})
     process_id = await_owned_process(run_id)
     [{worker, _value}] = Registry.lookup(Jido.Harness.RunRegistry, run_id)
     Process.exit(worker, :kill)
@@ -268,9 +270,9 @@ defmodule Jido.Harness.RunManagerTest do
   end
 
   test "fallback cancellation stops the ACP worker and emits one terminal event" do
-    assert {:ok, run_id} = Jido.Harness.Run.start(:test, %{prompt: "wait"})
-    assert :ok = Jido.Harness.Run.cancel(run_id)
-    assert {:ok, result} = Jido.Harness.Run.await(run_id, 5_000)
+    assert {:ok, run_id} = Run.start(:test, %{prompt: "wait"})
+    assert :ok = Run.cancel(run_id)
+    assert {:ok, result} = Run.await(run_id, 5_000)
     assert result.status == :cancelled
     assert Enum.count(result.signals, &Signal.terminal?/1) == 1
     assert Signal.kind(List.last(result.signals)) == :run_cancelled
@@ -278,25 +280,25 @@ defmodule Jido.Harness.RunManagerTest do
 
   test "run-level runtime and idle timeouts cover ACP streams" do
     assert {:ok, runtime_id} =
-             Jido.Harness.Run.start(:test, %{prompt: "wait", runtime_timeout_ms: 30})
+             Run.start(:test, %{prompt: "wait", runtime_timeout_ms: 30})
 
-    assert {:ok, runtime_result} = Jido.Harness.Run.await(runtime_id, 5_000)
+    assert {:ok, runtime_result} = Run.await(runtime_id, 5_000)
     assert runtime_result.status == :failed
     assert %Jido.Harness.Error{category: :timeout} = runtime_result.error
     assert Signal.kind(List.last(runtime_result.signals)) == :run_failed
 
     assert {:ok, idle_id} =
-             Jido.Harness.Run.start(:test, %{prompt: "wait", idle_timeout_ms: 30})
+             Run.start(:test, %{prompt: "wait", idle_timeout_ms: 30})
 
-    assert {:ok, idle_result} = Jido.Harness.Run.await(idle_id, 5_000)
+    assert {:ok, idle_result} = Run.await(idle_id, 5_000)
     assert idle_result.status == :failed
     assert %Jido.Harness.Error{category: :timeout} = idle_result.error
   end
 
   test "adapter failures and crashes become normalized failed results" do
     for prompt <- ["fail", "raise"] do
-      assert {:ok, run_id} = Jido.Harness.Run.start(:test, %{prompt: prompt})
-      assert {:ok, result} = Jido.Harness.Run.await(run_id, 5_000)
+      assert {:ok, run_id} = Run.start(:test, %{prompt: prompt})
+      assert {:ok, result} = Run.await(run_id, 5_000)
       assert result.status == :failed
       assert %Jido.Harness.Error{category: :execution, run_id: ^run_id} = result.error
       assert Enum.count(result.signals, &Signal.terminal?/1) == 1
@@ -305,7 +307,7 @@ defmodule Jido.Harness.RunManagerTest do
 
   test "rejects unsupported normalized and provider-specific options before execution" do
     assert {:error, %Jido.Harness.Error{category: :validation}} =
-             Jido.Harness.Run.start(:test, %{prompt: "ok", provider_options: %{unknown: true}})
+             Run.start(:test, %{prompt: "ok", provider_options: %{unknown: true}})
 
     original = Application.get_env(:jido_harness, :providers)
 
@@ -317,40 +319,40 @@ defmodule Jido.Harness.RunManagerTest do
     on_exit(fn -> Application.put_env(:jido_harness, :providers, original) end)
 
     assert {:error, %Jido.Harness.Error{category: :validation, details: %{field: :model}}} =
-             Jido.Harness.Run.start(:limited, %{prompt: "ok", model: "unsupported"})
+             Run.start(:limited, %{prompt: "ok", model: "unsupported"})
 
-    before_ids = Jido.Harness.Run.list() |> Enum.map(& &1.run_id) |> MapSet.new()
+    before_ids = Run.list() |> Enum.map(& &1.run_id) |> MapSet.new()
 
     assert {:error,
             %Jido.Harness.Error{
               category: :validation,
               provider: :amp,
               details: %{field: :model}
-            }} = Jido.Harness.Run.start(:amp, %{prompt: "unsupported", model: "unsupported"})
+            }} = Run.start(:amp, %{prompt: "unsupported", model: "unsupported"})
 
     assert {:error,
             %Jido.Harness.Error{
               category: :validation,
               provider: :opencode,
               details: %{field: :approval_mode}
-            }} = Jido.Harness.Run.start(:opencode, %{prompt: "unsupported", approval_mode: :auto_edit})
+            }} = Run.start(:opencode, %{prompt: "unsupported", approval_mode: :auto_edit})
 
-    after_ids = Jido.Harness.Run.list() |> Enum.map(& &1.run_id) |> MapSet.new()
+    after_ids = Run.list() |> Enum.map(& &1.run_id) |> MapSet.new()
     assert after_ids == before_ids
   end
 
   test "returns validation errors for malformed option lists and await timeouts" do
     assert {:error, %Jido.Harness.Error{message: "options must be a keyword list"}} =
-             Jido.Harness.Run.start(:test, "ok", [:invalid])
+             Run.start(:test, "ok", [:invalid])
 
     assert {:error, %Jido.Harness.Error{message: "request must be a map or key-value list"}} =
-             Jido.Harness.Run.start(:test, [:invalid])
+             Run.start(:test, [:invalid])
 
     assert {:error, %Jido.Harness.Error{message: "await timeout must be :infinity or a non-negative integer"}} =
-             Jido.Harness.Run.await("missing", -1)
+             Run.await("missing", -1)
 
     assert {:error, %Jido.Harness.Error{message: "options must be a keyword list"}} =
-             Jido.Harness.Run.replay("missing", %{cursor: 0})
+             Run.replay("missing", %{cursor: 0})
   end
 
   defp await_owned_process(run_id, attempts \\ 100)

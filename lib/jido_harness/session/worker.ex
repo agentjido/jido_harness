@@ -5,14 +5,15 @@ defmodule Jido.Harness.SessionWorker do
   alias Jido.Harness.{
     ApprovalResponse,
     Error,
-    SignalLog,
     ID,
     SessionInfo,
+    SignalLog,
     TurnRequest,
     Waiters
   }
 
   alias Jido.Harness.Adapter.Message
+  alias Jido.Harness.Redaction
   alias Jido.Harness.Session.{Lifecycle, RequestValidator, SignalStore, State, Timers}
   alias Jido.Harness.SessionAdapters.ACP
 
@@ -47,7 +48,7 @@ defmodule Jido.Harness.SessionWorker do
       id: id,
       provider: provider,
       request: request,
-      secrets: Jido.Harness.Redaction.prepare(Jido.Harness.Redaction.secrets_from_env(request.env)),
+      secrets: Redaction.prepare(Redaction.secrets_from_env(request.env)),
       adapter: adapter,
       acp_agent: acp_agent,
       context: context,

@@ -1,8 +1,8 @@
 defmodule Jido.Harness.ACPTransportTest do
   use ExUnit.Case, async: true
 
-  alias Jido.Harness.SignalFactory
   alias Jido.Harness.SessionAdapters.ACP.ArborACPTransport.Bridge
+  alias Jido.Harness.SignalFactory
 
   defmodule ControlledProcessManager do
     def start_owned_process(_spec, owner), do: {:ok, owner}

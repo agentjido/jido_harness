@@ -2,9 +2,15 @@ defmodule Jido.Harness.EnvironmentModeTest do
   use ExUnit.Case, async: false
 
   alias Jido.Harness.{AdapterSpec, Capabilities}
+  alias Jido.Harness.Run
+  alias Jido.Harness.Session
+  alias Jido.Harness.TestHelpers
 
   defmodule CaptureAdapter do
     @behaviour Jido.Harness.Adapter
+
+    alias Jido.Harness.ACPAgentSpec
+    alias Jido.Harness.TestAdapter
 
     @impl true
     def spec do
@@ -12,7 +18,7 @@ defmodule Jido.Harness.EnvironmentModeTest do
         provider: :environment_capture,
         name: "Environment capture",
         executable: "fixture",
-        acp_agent: Jido.Harness.ACPAgentSpec.native("fixture-acp", []),
+        acp_agent: ACPAgentSpec.native("fixture-acp", []),
         capabilities: %Capabilities{streaming?: true},
         normalized_options: [],
         provider_options: []
@@ -20,7 +26,7 @@ defmodule Jido.Harness.EnvironmentModeTest do
     end
 
     @impl true
-    def status(_config), do: Jido.Harness.TestAdapter.status(%{})
+    def status(_config), do: TestAdapter.status(%{})
   end
 
   defmodule CaptureProcessDriver do
@@ -66,9 +72,9 @@ defmodule Jido.Harness.EnvironmentModeTest do
       restore(:provider_config, provider_config)
       restore(:process_driver, process_driver)
       restore(:environment_mode_test_pid, test_pid)
-      Jido.Harness.TestHelpers.cleanup_sessions()
-      Jido.Harness.TestHelpers.cleanup_runs()
-      Jido.Harness.TestHelpers.cleanup_processes()
+      TestHelpers.cleanup_sessions()
+      TestHelpers.cleanup_runs()
+      TestHelpers.cleanup_processes()
     end)
 
     :ok
@@ -76,7 +82,7 @@ defmodule Jido.Harness.EnvironmentModeTest do
 
   test "ACP sessions preserve replacement environment mode" do
     assert {:ok, session_id} =
-             Jido.Harness.Session.start(:environment_capture, %{
+             Session.start(:environment_capture, %{
                env: %{"RUN_SCOPE" => "scoped"},
                env_mode: :replace,
                metadata: %{test_pid: self()}
@@ -91,7 +97,7 @@ defmodule Jido.Harness.EnvironmentModeTest do
                    1_000
 
     assert eventually(fn ->
-             match?({:ok, %{state: :failed}}, Jido.Harness.Session.info(session_id))
+             match?({:ok, %{state: :failed}}, Session.info(session_id))
            end)
   end
 
@@ -228,9 +234,9 @@ defmodule Jido.Harness.EnvironmentModeTest do
   end
 
   defp capture_run_spec(provider, request) do
-    assert {:ok, run_id} = Jido.Harness.Run.start(provider, request)
+    assert {:ok, run_id} = Run.start(provider, request)
     assert_receive {:process_spec, spec}, 1_000
-    assert {:ok, %{status: :failed}} = Jido.Harness.Run.await(run_id, 5_000)
+    assert {:ok, %{status: :failed}} = Run.await(run_id, 5_000)
     spec
   end
 
@@ -239,9 +245,9 @@ defmodule Jido.Harness.EnvironmentModeTest do
     provider_config = config |> Map.get(provider, %{}) |> Map.put(:acp_path, "/bin/true")
     Application.put_env(:jido_harness, :provider_config, Map.put(config, provider, provider_config))
 
-    assert {:ok, session_id} = Jido.Harness.Session.start(provider, request)
+    assert {:ok, session_id} = Session.start(provider, request)
     assert_receive {:process_spec, spec}, 1_000
-    assert eventually(fn -> match?({:ok, %{state: :failed}}, Jido.Harness.Session.info(session_id)) end)
+    assert eventually(fn -> match?({:ok, %{state: :failed}}, Session.info(session_id)) end)
     spec
   end
 

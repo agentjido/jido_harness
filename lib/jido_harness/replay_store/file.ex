@@ -13,6 +13,7 @@ defmodule Jido.Harness.ReplayStore.File do
   @behaviour Jido.Harness.ReplayStore
 
   alias Jido.Harness.Journal
+  alias Jido.Harness.ReplayStore
   alias Jido.Harness.ReplayStore.{Page, Record}
 
   @schema Zoi.struct(__MODULE__, %{
@@ -164,7 +165,7 @@ defmodule Jido.Harness.ReplayStore.File do
 
   @impl true
   def read(state, cursor, limits) do
-    with :ok <- Jido.Harness.ReplayStore.validate_read(cursor, limits.max_signals, limits.max_bytes) do
+    with :ok <- ReplayStore.validate_read(cursor, limits.max_signals, limits.max_bytes) do
       {records, journal} = Journal.replay(state.journal, cursor, limits.max_signals + 1, limits.max_bytes)
       state = %{state | journal: journal}
 

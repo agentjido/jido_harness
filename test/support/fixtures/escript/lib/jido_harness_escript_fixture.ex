@@ -1,12 +1,17 @@
 defmodule JidoHarnessEscriptFixture do
+  alias Jido.Harness.Adapters.Antigravity
+  alias Jido.Harness.Escript
+  alias Jido.Harness.SessionRequest
+  alias Jido.Harness.Signal
+
   def main(_arguments) do
     cache_dir = System.fetch_env!("JIDO_HARNESS_ESCRIPT_CACHE_DIR")
     Application.put_env(:jido_harness, :process_manager, %{journal_dir: Path.join(cache_dir, "journals")})
 
-    with {:ok, helper_path} <- Jido.Harness.Escript.bootstrap_native(cache_dir: cache_dir),
+    with {:ok, helper_path} <- Escript.bootstrap_native(cache_dir: cache_dir),
          {:ok, _applications} <- Application.ensure_all_started(:jido_harness) do
       verify!()
-      {:ok, env} = Jido.Harness.Adapters.Antigravity.acp_env(Jido.Harness.SessionRequest.new!(%{}), %{})
+      {:ok, env} = Antigravity.acp_env(SessionRequest.new!(%{}), %{})
       true = String.contains?(env["NODE_OPTIONS"], "--import=data:text/javascript;base64,")
       IO.puts("BOOTSTRAP_OK=" <> helper_path)
     else
@@ -43,7 +48,7 @@ defmodule JidoHarnessEscriptFixture do
 
     output =
       signals
-      |> Enum.filter(&(Jido.Harness.Signal.kind(&1) == :process_stdout))
+      |> Enum.filter(&(Signal.kind(&1) == :process_stdout))
       |> Enum.map(& &1.data["payload"]["data"])
       |> IO.iodata_to_binary()
 

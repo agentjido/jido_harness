@@ -1,8 +1,8 @@
 defmodule Jido.Harness.Amp.CLI do
   @moduledoc false
 
-  alias Jido.Harness.{Error, ProcessInfo, Signal}
   alias Jido.Harness.Amp.CLIConfig
+  alias Jido.Harness.{Error, ProcessInfo, Signal}
   alias Jido.Harness.Process, as: ManagedProcess
 
   @type result :: {:ok, String.t()} | {:error, Error.t()}

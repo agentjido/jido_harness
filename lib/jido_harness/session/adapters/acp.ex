@@ -3,6 +3,7 @@ defmodule Jido.Harness.SessionAdapters.ACP do
   @behaviour Jido.Harness.SessionAdapter
 
   alias Jido.Harness.Adapter.Message
+  alias Jido.Harness.SessionAdapter
   alias Jido.Harness.SessionAdapters.ACPTransport
 
   @startup_timeout 30_000
@@ -16,7 +17,7 @@ defmodule Jido.Harness.SessionAdapters.ACP do
       {:ok, pid} ->
         case GenServer.call(pid, {:initialize, request}, @startup_timeout + 1_000) do
           {:ok, provider_session_id} ->
-            Jido.Harness.SessionAdapter.emit(
+            SessionAdapter.emit(
               context.owner,
               Message.new!(
                 type: :provider_message,
@@ -41,24 +42,24 @@ defmodule Jido.Harness.SessionAdapters.ACP do
 
   @impl true
   def send(handle, request, turn_id),
-    do: Jido.Harness.SessionAdapter.call(handle, {:send, request, turn_id})
+    do: SessionAdapter.call(handle, {:send, request, turn_id})
 
   @impl true
   def steer(handle, request, turn_id),
-    do: Jido.Harness.SessionAdapter.call(handle, {:steer, request, turn_id})
+    do: SessionAdapter.call(handle, {:steer, request, turn_id})
 
   @impl true
   def interrupt(handle, turn_id),
-    do: Jido.Harness.SessionAdapter.call(handle, {:interrupt, turn_id})
+    do: SessionAdapter.call(handle, {:interrupt, turn_id})
 
   @impl true
   def respond_approval(handle, request_id, response),
-    do: Jido.Harness.SessionAdapter.call(handle, {:respond_approval, {request_id, response}})
+    do: SessionAdapter.call(handle, {:respond_approval, {request_id, response}})
 
   @impl true
   def configure(handle, changes),
-    do: Jido.Harness.SessionAdapter.call(handle, {:configure, changes})
+    do: SessionAdapter.call(handle, {:configure, changes})
 
   @impl true
-  def close(handle), do: Jido.Harness.SessionAdapter.call(handle, :close)
+  def close(handle), do: SessionAdapter.call(handle, :close)
 end

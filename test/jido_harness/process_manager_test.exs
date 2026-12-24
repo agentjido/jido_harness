@@ -3,7 +3,9 @@ defmodule Jido.Harness.ProcessManagerTest do
 
   import Jido.Harness.TestHelpers
 
+  alias Jido.Harness.ProcessManager
   alias Jido.Harness.{Signal, SignalFactory}
+  alias Jido.Harness.TestHelpers
 
   defmodule ControlledExitDriver do
     @behaviour Jido.Harness.ProcessDriver
@@ -284,7 +286,7 @@ defmodule Jido.Harness.ProcessManagerTest do
     assert {:error, %Jido.Harness.Error{category: :validation}} =
              Jido.Harness.Process.start(%{executable: "/bin/echo", command: "unsafe"})
 
-    assert {:ok, spec} = Jido.Harness.ProcessManager.unsafe_shell_spec("printf explicit")
+    assert {:ok, spec} = ProcessManager.unsafe_shell_spec("printf explicit")
     assert spec.executable =~ "sh"
     assert spec.argv == ["-c", "printf explicit"]
 
@@ -527,7 +529,7 @@ defmodule Jido.Harness.ProcessManagerTest do
   end
 
   test "runs the deterministic long-session fixture in a short PR-safe mode" do
-    fixture = Jido.Harness.TestHelpers.fixture_path("long_running_cli.exs")
+    fixture = TestHelpers.fixture_path("long_running_cli.exs")
 
     assert {:ok, id} =
              Jido.Harness.Process.start(%{
@@ -603,7 +605,7 @@ defmodule Jido.Harness.ProcessManagerTest do
 
     result =
       if lifecycle_owner,
-        do: Jido.Harness.ProcessManager.start_owned_process(spec, lifecycle_owner),
+        do: ProcessManager.start_owned_process(spec, lifecycle_owner),
         else: Jido.Harness.Process.start(spec)
 
     assert {:ok, id} = result

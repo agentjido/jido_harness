@@ -1,11 +1,13 @@
 defmodule Jido.Harness.Integration.SoakTest do
   use ExUnit.Case, async: false
 
+  alias Jido.Harness.TestHelpers
+
   @moduletag :soak
   @moduletag timeout: 7_200_000
 
   test "manages the deterministic fixture for 65 minutes" do
-    fixture = Jido.Harness.TestHelpers.fixture_path("long_running_cli.exs")
+    fixture = TestHelpers.fixture_path("long_running_cli.exs")
 
     assert {:ok, process_id} =
              Jido.Harness.Process.start(%{

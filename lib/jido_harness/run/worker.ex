@@ -2,9 +2,11 @@ defmodule Jido.Harness.RunWorker do
   @moduledoc false
   use GenServer, restart: :temporary
 
-  alias Jido.Harness.{Buffer, Error, RunInfo, RunResult, Signal, SignalLog, TextTail, Waiters}
   alias Jido.Harness.Adapter.Message
+  alias Jido.Harness.{Buffer, Error, RunInfo, RunResult, Signal, SignalLog, TextTail, Waiters}
+  alias Jido.Harness.Redaction
   alias Jido.Harness.Run.ACP
+  alias Jido.Signal.Catalog
 
   def start_link({id, provider, request, adapter, acp_agent, session_request, turn_request, config}) do
     GenServer.start_link(
@@ -36,7 +38,7 @@ defmodule Jido.Harness.RunWorker do
       id: id,
       provider: provider,
       request: request,
-      secrets: Jido.Harness.Redaction.prepare(Jido.Harness.Redaction.secrets_from_env(request.env)),
+      secrets: Redaction.prepare(Redaction.secrets_from_env(request.env)),
       adapter: adapter,
       acp_agent: acp_agent,
       session_request: session_request,
@@ -343,7 +345,7 @@ defmodule Jido.Harness.RunWorker do
       provider: state.provider,
       provider_session_id: state.provider_session_id,
       status: status,
-      text: Jido.Harness.TextTail.text(text),
+      text: TextTail.text(text),
       text_truncated?: text.truncated?,
       structured_output: state.structured_output,
       usage: state.usage,
@@ -474,7 +476,7 @@ defmodule Jido.Harness.RunWorker do
   defp record_to_signal(_state, %Jido.Signal{} = signal), do: signal
 
   defp record_to_signal(_state, %{"format_version" => 2, "signal" => wire}) do
-    {:ok, signal} = Jido.Signal.Catalog.decode(Signal.catalog(), wire)
+    {:ok, signal} = Catalog.decode(Signal.catalog(), wire)
     signal
   end
 

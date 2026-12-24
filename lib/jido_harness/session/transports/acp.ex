@@ -3,8 +3,9 @@ defmodule Jido.Harness.SessionAdapters.ACPTransport do
   use GenServer, restart: :temporary
 
   alias Arbor.ACP.Client
-  alias Jido.Harness.{ApprovalResponse, Error, ID, TurnRequest}
   alias Jido.Harness.Adapter.Message
+  alias Jido.Harness.{ApprovalResponse, Error, ID, TurnRequest}
+  alias Jido.Harness.SessionAdapter
   alias Jido.Harness.SessionAdapters.ACP.{ArborACPHandler, ArborACPTransport}
   alias Jido.Harness.SessionAdapters.ACP.ArborACPTransport.Bridge
 
@@ -189,7 +190,7 @@ defmodule Jido.Harness.SessionAdapters.ACPTransport do
           raw: message
       }
 
-      Jido.Harness.SessionAdapter.emit(state.owner, adapter_message)
+      SessionAdapter.emit(state.owner, adapter_message)
     end)
 
     {:noreply, state |> Map.put(:pending_updates, pending_updates) |> maybe_finish_prompt()}
@@ -593,7 +594,7 @@ defmodule Jido.Harness.SessionAdapters.ACPTransport do
   defp message(type, payload), do: Message.new!(type: type, payload: payload)
 
   defp emit(state, type, payload, options \\ []) do
-    Jido.Harness.SessionAdapter.emit(
+    SessionAdapter.emit(
       state.owner,
       Message.new!(
         type: type,

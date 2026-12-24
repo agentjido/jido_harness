@@ -2,6 +2,7 @@ defmodule Jido.Harness.ReplayPageTest do
   use ExUnit.Case, async: false
   alias Jido.Harness.{Buffer, MemoryHarness, Signal, SignalFactory, SignalLog}
   alias Jido.Harness.ReplayStore.{ETS, File, Memory}
+  alias Jido.Harness.ReplayStore.Page
 
   test "run and session workers return pages and all gap ranges" do
     for kind <- [:run, :session] do
@@ -91,7 +92,7 @@ defmodule Jido.Harness.ReplayPageTest do
     record = Jido.Harness.ReplayStore.Record.prepare(signal, [])
     invalid = put_in(record, ["signal", "type"], "unknown.stored.signal.type")
     limits = %{max_signals: 100, max_bytes: 10_000}
-    page = Jido.Harness.ReplayStore.Page.build([invalid], 0, %{latest_sequence: 1, oldest_sequence: 1}, limits)
+    page = Page.build([invalid], 0, %{latest_sequence: 1, oldest_sequence: 1}, limits)
 
     for kind <- [:run, :session] do
       log = SignalLog.open(kind, "corrupt-signal", %{}, {Jido.Harness.ReplayStore.FaultStore, %{page: page}})

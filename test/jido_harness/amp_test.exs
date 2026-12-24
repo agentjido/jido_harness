@@ -2,10 +2,12 @@ defmodule Jido.Harness.FakeAmpCLIRunner do
   @moduledoc false
   @behaviour Jido.Harness.Amp.CLI
 
+  alias Jido.Harness.Error
+
   @impl true
   def run(argv, config) do
     send(self(), {:amp_cli, argv, config})
-    Process.get(:amp_cli_result, {:error, Jido.Harness.Error.execution("missing fake Amp CLI result")})
+    Process.get(:amp_cli_result, {:error, Error.execution("missing fake Amp CLI result")})
   end
 end
 

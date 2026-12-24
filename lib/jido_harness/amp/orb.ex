@@ -1,6 +1,8 @@
 defmodule Jido.Harness.Amp.Orb do
   @moduledoc "A stable reference to an Amp thread that runs in an Orb."
 
+  alias Jido.Harness.Error
+
   @schema Zoi.struct(
             __MODULE__,
             %{
@@ -26,7 +28,7 @@ defmodule Jido.Harness.Amp.Orb do
         {:ok, orb}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid Amp Orb reference", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid Amp Orb reference", details: %{reason: inspect(reason)})}
     end
   end
 

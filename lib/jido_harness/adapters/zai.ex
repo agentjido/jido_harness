@@ -3,12 +3,14 @@ defmodule Jido.Harness.Adapters.Zai do
   @behaviour Jido.Harness.Adapter
 
   alias Jido.Harness.{
-    AdapterSpec,
     Adapters.Helpers,
+    AdapterSpec,
     Capabilities,
     Error,
     ProviderStatus
   }
+
+  alias Jido.Harness.ACPAgentSpec
 
   @base_url "https://api.z.ai/api/anthropic"
   @provider_options [:base_url, :api_timeout_ms]
@@ -29,7 +31,7 @@ defmodule Jido.Harness.Adapters.Zai do
         usage?: true
       },
       acp_agent:
-        Jido.Harness.ACPAgentSpec.adapter(
+        ACPAgentSpec.adapter(
           "claude-agent-acp",
           "@agentclientprotocol/claude-agent-acp@0.70.0",
           %{

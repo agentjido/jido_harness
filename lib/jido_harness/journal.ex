@@ -3,8 +3,8 @@ defmodule Jido.Harness.Journal do
 
   require Logger
 
-  alias Jido.Harness.Redaction
   alias Jido.Harness.Journal.Index
+  alias Jido.Harness.Redaction
 
   @read_ahead 65_536
 

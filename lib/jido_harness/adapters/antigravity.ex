@@ -18,8 +18,9 @@ defmodule Jido.Harness.Adapters.Antigravity do
   """
   @behaviour Jido.Harness.Adapter
 
-  alias Jido.Harness.{AdapterSpec, Adapters.Helpers, Capabilities, Error, ProviderStatus}
+  alias Jido.Harness.ACPAgentSpec
   alias Jido.Harness.Adapters.Antigravity.Authentication
+  alias Jido.Harness.{Adapters.Helpers, AdapterSpec, Capabilities, Error, ProviderStatus}
 
   @install_url "https://antigravity.google/cli/install.sh"
 
@@ -40,7 +41,7 @@ defmodule Jido.Harness.Adapters.Antigravity do
         native_cancel?: true
       },
       acp_agent:
-        Jido.Harness.ACPAgentSpec.adapter(
+        ACPAgentSpec.adapter(
           "refined-antigravity-acp",
           "@simonepri/refined-antigravity-acp@1.6.3",
           %{

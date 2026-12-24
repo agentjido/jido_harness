@@ -1,8 +1,11 @@
 defmodule Jido.Harness.SessionLimitsTest do
   use ExUnit.Case, async: true
-  alias Jido.Harness.{Buffer, MemoryHarness, SessionRequest, SessionWorker, SignalFactory, TurnRequest}
   alias Jido.Harness.Adapter.Message
+  alias Jido.Harness.{Buffer, MemoryHarness, SessionRequest, SessionWorker, SignalFactory, TurnRequest}
   alias Jido.Harness.Session.{ActiveTurn, Lifecycle}
+  alias Jido.Harness.SessionManager
+  alias Jido.Harness.TestAdapter
+  alias Jido.Harness.Waiters
 
   test "all memory limits reject invalid values and accept string keys" do
     for key <- [:max_queued_turns, :max_queued_bytes, :max_retained_turns, :max_result_bytes, :max_pending_approvals] do
@@ -17,8 +20,8 @@ defmodule Jido.Harness.SessionLimitsTest do
 
   test "harness limits do not require provider capabilities" do
     request = SessionRequest.new!(%{max_queued_turns: 3, max_retained_turns: 5})
-    spec = Jido.Harness.TestAdapter.spec()
-    assert :ok = Jido.Harness.SessionManager.validate_request(request, spec, spec.acp_agent)
+    spec = TestAdapter.spec()
+    assert :ok = SessionManager.validate_request(request, spec, spec.acp_agent)
   end
 
   test "turn count and byte budgets reject follow-ups without changing state" do
@@ -44,7 +47,7 @@ defmodule Jido.Harness.SessionLimitsTest do
   test "an oversized result reaches current waiters but is not retained" do
     state = MemoryHarness.state(%{max_result_bytes: 1})
     ref = make_ref()
-    state = %{state | waiters: Jido.Harness.Waiters.add(%{}, ref, {self(), ref}, "turn")}
+    state = %{state | waiters: Waiters.add(%{}, ref, {self(), ref}, "turn")}
     state = MemoryHarness.finish_turn(state, "turn")
     assert_receive {^ref, {:ok, %{turn_id: "turn", status: :completed}}}
     assert state.results == %{}

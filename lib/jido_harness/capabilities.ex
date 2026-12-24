@@ -1,6 +1,8 @@
 defmodule Jido.Harness.Capabilities do
   @moduledoc "Normalized provider capabilities."
 
+  alias Jido.Harness.Error
+
   @schema Zoi.struct(
             __MODULE__,
             %{
@@ -33,7 +35,7 @@ defmodule Jido.Harness.Capabilities do
         {:ok, capabilities}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid adapter capabilities", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid adapter capabilities", details: %{reason: inspect(reason)})}
     end
   end
 

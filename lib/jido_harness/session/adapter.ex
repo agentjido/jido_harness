@@ -1,8 +1,8 @@
 defmodule Jido.Harness.SessionAdapter do
   @moduledoc "Boundary between Harness lifecycle state and its common ACP engine."
 
-  alias Jido.Harness.{ApprovalResponse, SessionRequest, TurnRequest}
   alias Jido.Harness.Adapter.Message
+  alias Jido.Harness.{ApprovalResponse, SessionRequest, TurnRequest}
 
   @type context :: %{
           required(:session_id) => String.t(),

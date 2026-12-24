@@ -1,6 +1,8 @@
 defmodule Jido.Harness.SessionInfo do
   @moduledoc "A redacted snapshot of a supervised interactive session."
 
+  alias Jido.Harness.Error
+
   @states [:starting, :idle, :running, :awaiting_approval, :closing, :closed, :failed, :cancelled]
   @schema Zoi.struct(
             __MODULE__,
@@ -40,7 +42,7 @@ defmodule Jido.Harness.SessionInfo do
         {:ok, info}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid session info", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid session info", details: %{reason: inspect(reason)})}
     end
   end
 

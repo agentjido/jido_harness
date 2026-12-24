@@ -8,13 +8,14 @@ defmodule Jido.Harness.ReplayStore.ETS do
   delete the table; explicit delete or owner exit removes it.
   """
   @behaviour Jido.Harness.ReplayStore
+  alias Jido.Harness.ReplayStore
   alias Jido.Harness.ReplayStore.Memory
 
   @impl true
   defdelegate validate_options(options), to: Memory
   @impl true
   def open(resource, options) do
-    with :ok <- Jido.Harness.ReplayStore.validate_resource(resource), do: Memory.create(options, :ets)
+    with :ok <- ReplayStore.validate_resource(resource), do: Memory.create(options, :ets)
   end
 
   @impl true

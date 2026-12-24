@@ -4,6 +4,7 @@ defmodule Jido.Harness.RemoteProcessDriverTest do
   import Jido.Harness.TestHelpers
   alias Jido.Harness.{Error, ProcessSpec, Signal}
   alias Jido.Harness.ProcessDriver.Erlexec
+  alias Jido.Harness.Session
 
   defmodule RemoteDriver do
     @behaviour Jido.Harness.ProcessDriver
@@ -75,18 +76,18 @@ defmodule Jido.Harness.RemoteProcessDriverTest do
     Application.put_env(:jido_harness, :providers, %{kimi: Jido.Harness.Adapters.Kimi})
     Application.put_env(:jido_harness, :provider_config, %{kimi: %{acp_path: fixture_path("fake_acp_cli.py")}})
 
-    assert {:ok, id} = Jido.Harness.Session.start(:kimi, %{cwd: cwd})
+    assert {:ok, id} = Session.start(:kimi, %{cwd: cwd})
     assert_receive {:remote_spec, %ProcessSpec{cwd: ^cwd}}, 1_000
     assert :ok = await_ready(id, 100)
-    assert {:ok, turn_id} = Jido.Harness.Session.send_message(id, "remote")
-    assert {:ok, %{status: :completed, text: "fixture-ok"}} = Jido.Harness.Session.await(id, turn_id, 5_000)
-    assert :ok = Jido.Harness.Session.close(id)
+    assert {:ok, turn_id} = Session.send_message(id, "remote")
+    assert {:ok, %{status: :completed, text: "fixture-ok"}} = Session.await(id, turn_id, 5_000)
+    assert :ok = Session.close(id)
   end
 
   defp await_ready(_id, 0), do: {:error, :timeout}
 
   defp await_ready(id, attempts) do
-    case Jido.Harness.Session.info(id) do
+    case Session.info(id) do
       {:ok, %{state: :idle}} ->
         :ok
 

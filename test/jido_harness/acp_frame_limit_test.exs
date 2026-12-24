@@ -2,9 +2,9 @@ defmodule Jido.Harness.ACPFrameLimitTest do
   # Not async: the limit is application configuration
   use ExUnit.Case, async: false
 
-  alias Jido.Harness.SignalFactory
   alias Jido.Harness.SessionAdapters.ACP.ArborACPTransport
   alias Jido.Harness.SessionAdapters.ACP.ArborACPTransport.Bridge
+  alias Jido.Harness.SignalFactory
 
   defmodule ControlledProcessManager do
     def start_owned_process(_spec, owner), do: {:ok, owner}

@@ -1,6 +1,8 @@
 defmodule Jido.Harness.Amp.Status do
   @moduledoc "Readiness and environment defaults for the Amp Orb control surface."
 
+  alias Jido.Harness.Error
+
   @schema Zoi.struct(
             __MODULE__,
             %{
@@ -37,7 +39,7 @@ defmodule Jido.Harness.Amp.Status do
         {:ok, status}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid Amp status", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid Amp status", details: %{reason: inspect(reason)})}
     end
   end
 end

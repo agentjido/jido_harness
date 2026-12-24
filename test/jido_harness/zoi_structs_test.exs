@@ -2,13 +2,12 @@ defmodule Jido.Harness.ZoiStructsTest do
   use ExUnit.Case, async: true
 
   alias Jido.Harness.{
-    AdapterSpec,
     ACPAgentSpec,
+    AdapterSpec,
     ApprovalResponse,
     Buffer,
     Capabilities,
     Error,
-    SessionCapabilities,
     Journal,
     ProcessInfo,
     ProcessSpec,
@@ -16,6 +15,7 @@ defmodule Jido.Harness.ZoiStructsTest do
     RunInfo,
     RunRequest,
     RunResult,
+    SessionCapabilities,
     SessionInfo,
     SessionRequest,
     StructuredOutput,
@@ -23,6 +23,8 @@ defmodule Jido.Harness.ZoiStructsTest do
     TurnRequest,
     TurnResult
   }
+
+  alias Jido.Harness.SignalFactory
 
   @struct_modules [
     AdapterSpec,
@@ -57,7 +59,7 @@ defmodule Jido.Harness.ZoiStructsTest do
 
   test "public result and information structs validate through their schemas" do
     timestamp = DateTime.utc_now() |> DateTime.to_iso8601()
-    signal = Jido.Harness.SignalFactory.fact(:run_completed)
+    signal = SignalFactory.fact(:run_completed)
 
     assert {:ok, %ProcessInfo{}} =
              ProcessInfo.new(process_id: "process_1", state: :running, started_at: timestamp)

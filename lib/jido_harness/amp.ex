@@ -13,8 +13,8 @@ defmodule Jido.Harness.Amp do
   remotely in an Amp-managed Orb.
   """
 
-  alias Jido.Harness.{Error, ProcessSpec, Validation}
   alias Jido.Harness.Amp.{CLI, CLIConfig, Command, Orb, OrbRequest, Status}
+  alias Jido.Harness.{Error, ProcessSpec, Validation}
 
   @transport_keys [:cli_path, :cwd, :timeout_ms, :max_output_bytes]
   @continue_keys [:labels, :attachments]

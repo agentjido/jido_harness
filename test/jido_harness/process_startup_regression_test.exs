@@ -1,8 +1,8 @@
 defmodule Jido.Harness.ProcessStartupRegressionTest do
   use ExUnit.Case, async: false
 
-  alias Jido.Harness.{Signal, SignalFactory}
   alias Jido.Harness.Process, as: NativeProcess
+  alias Jido.Harness.{Signal, SignalFactory}
   import Jido.Harness.TestHelpers
 
   setup do

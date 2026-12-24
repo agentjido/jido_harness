@@ -1,6 +1,8 @@
 defmodule Jido.Harness.TurnRequest do
   @moduledoc "Validated input for one turn in an interactive session."
 
+  alias Jido.Harness.Error
+
   @reasoning_efforts [:low, :medium, :high, :xhigh]
   @keys [:prompt, :content, :attachments, :reasoning_effort, :output_schema, :metadata, :provider_options]
 
@@ -43,11 +45,11 @@ defmodule Jido.Harness.TurnRequest do
   def new(attrs) when is_list(attrs) do
     if Enum.all?(attrs, &match?({_, _}, &1)),
       do: new(Map.new(attrs)),
-      else: {:error, Jido.Harness.Error.validation("turn request must be text or a map")}
+      else: {:error, Error.validation("turn request must be text or a map")}
   end
 
   def new(other),
-    do: {:error, Jido.Harness.Error.validation("turn request must be text or a map", details: %{value: inspect(other)})}
+    do: {:error, Error.validation("turn request must be text or a map", details: %{value: inspect(other)})}
 
   @doc "Validates a turn request and raises on invalid input."
   @spec new!(t() | String.t() | map() | keyword()) :: t()
@@ -76,11 +78,10 @@ defmodule Jido.Harness.TurnRequest do
 
     cond do
       not is_map(provider_options) ->
-        {:error, Jido.Harness.Error.validation("provider_options must be a map")}
+        {:error, Error.validation("provider_options must be a map")}
 
       shadow = Enum.find(Map.keys(provider_options), &shadows_normalized?/1) ->
-        {:error,
-         Jido.Harness.Error.validation("provider_options cannot shadow normalized fields", details: %{key: shadow})}
+        {:error, Error.validation("provider_options cannot shadow normalized fields", details: %{key: shadow})}
 
       is_binary(prompt) and String.trim(prompt) != "" and content == [] ->
         :ok
@@ -89,7 +90,7 @@ defmodule Jido.Harness.TurnRequest do
         :ok
 
       true ->
-        {:error, Jido.Harness.Error.validation("turn requires either a non-empty prompt or content blocks")}
+        {:error, Error.validation("turn requires either a non-empty prompt or content blocks")}
     end
   end
 
@@ -119,10 +120,10 @@ defmodule Jido.Harness.TurnRequest do
         {:ok, request}
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid turn request", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid turn request", details: %{reason: inspect(reason)})}
     end
   end
 
   defp unknown_key(key),
-    do: {:error, Jido.Harness.Error.validation("unknown turn request option", details: %{key: key})}
+    do: {:error, Error.validation("unknown turn request option", details: %{key: key})}
 end

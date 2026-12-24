@@ -1,6 +1,7 @@
 defmodule Jido.Harness.ACPAgentSpec do
   @moduledoc "Launch and capability description for one ACP coding agent."
 
+  alias Jido.Harness.Error
   alias Jido.Harness.SessionCapabilities
 
   @options Zoi.union([Zoi.array(Zoi.atom()), Zoi.literal(:adapter)])
@@ -41,7 +42,7 @@ defmodule Jido.Harness.ACPAgentSpec do
         validate(spec)
 
       {:error, reason} ->
-        {:error, Jido.Harness.Error.validation("invalid ACP agent specification", details: %{reason: inspect(reason)})}
+        {:error, Error.validation("invalid ACP agent specification", details: %{reason: inspect(reason)})}
     end
   end
 
@@ -49,14 +50,14 @@ defmodule Jido.Harness.ACPAgentSpec do
     if exact_package?(package) do
       validate_options(spec)
     else
-      {:error, Jido.Harness.Error.validation("ACP adapter source requires an exact package")}
+      {:error, Error.validation("ACP adapter source requires an exact package")}
     end
   end
 
   defp validate(%__MODULE__{source: :native, package: nil} = spec), do: validate_options(spec)
 
   defp validate(%__MODULE__{source: :native}) do
-    {:error, Jido.Harness.Error.validation("native ACP source cannot declare an adapter package")}
+    {:error, Error.validation("native ACP source cannot declare an adapter package")}
   end
 
   defp validate_options(spec) do
@@ -73,7 +74,7 @@ defmodule Jido.Harness.ACPAgentSpec do
         {:ok, spec}
 
       {field, _options} ->
-        {:error, Jido.Harness.Error.validation("ACP option names must be unique", details: %{field: field})}
+        {:error, Error.validation("ACP option names must be unique", details: %{field: field})}
     end
   end
 

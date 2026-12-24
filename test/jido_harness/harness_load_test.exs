@@ -1,9 +1,9 @@
 defmodule Jido.Harness.HarnessLoadTest do
   use ExUnit.Case, async: false
 
+  alias ArborACPTransport.Bridge
   alias Jido.Harness.{Buffer, MemoryHarness, Redaction, Signal, SignalFactory, SignalLog, TextTail, Waiters}
   alias Jido.Harness.SessionAdapters.ACP.{ArborACPTransport, FrameBuffer}
-  alias ArborACPTransport.Bridge
 
   @moduletag :load
   @moduletag timeout: 120_000

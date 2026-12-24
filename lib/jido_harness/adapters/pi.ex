@@ -2,7 +2,8 @@ defmodule Jido.Harness.Adapters.Pi do
   @moduledoc "Pi provider profile using pi-acp."
   @behaviour Jido.Harness.Adapter
 
-  alias Jido.Harness.{AdapterSpec, Adapters.Helpers, Capabilities}
+  alias Jido.Harness.ACPAgentSpec
+  alias Jido.Harness.{Adapters.Helpers, AdapterSpec, Capabilities}
 
   @auth_envs [
     "AI_GATEWAY_API_KEY",
@@ -52,7 +53,7 @@ defmodule Jido.Harness.Adapters.Pi do
         native_cancel?: true
       },
       acp_agent:
-        Jido.Harness.ACPAgentSpec.adapter("pi-acp", "pi-acp@0.0.33", %{
+        ACPAgentSpec.adapter("pi-acp", "pi-acp@0.0.33", %{
           maturity: :experimental,
           capabilities: %{
             load_session: true,

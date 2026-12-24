@@ -22,7 +22,9 @@ defmodule Jido.Harness.ReplayStore do
   historical lookup API.
   """
 
+  alias Jido.Harness.Error
   alias Jido.Harness.ReplayStore.Page
+  alias Jido.Harness.Validation
 
   @type resource :: %{kind: :process | :run | :session, id: String.t(), format_version: 2}
   @type limits :: %{max_signals: pos_integer(), max_bytes: pos_integer()}
@@ -53,7 +55,7 @@ defmodule Jido.Harness.ReplayStore do
   @doc false
   @spec page_options(term()) :: {:ok, non_neg_integer(), map()} | {:error, term()}
   def page_options(options) do
-    with {:ok, options} <- Jido.Harness.Validation.keyword_options(options),
+    with {:ok, options} <- Validation.keyword_options(options),
          cursor = Keyword.get(options, :cursor, 0),
          count = Keyword.get(options, :limit, 100),
          bytes = Keyword.get(options, :max_bytes, 1_048_576),
@@ -61,7 +63,7 @@ defmodule Jido.Harness.ReplayStore do
       {:ok, cursor, %{max_signals: count, max_bytes: bytes}}
     else
       {:error, :invalid_replay_limits} ->
-        {:error, Jido.Harness.Error.validation("invalid replay cursor, limit, or max_bytes")}
+        {:error, Error.validation("invalid replay cursor, limit, or max_bytes")}
 
       error ->
         error

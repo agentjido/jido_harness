@@ -1,8 +1,8 @@
 defmodule Jido.Harness.Run.ACP do
   @moduledoc false
 
-  alias Jido.Harness.{ApprovalResponse, Error, ID, RunRequest, SessionRequest, TurnRequest}
   alias Jido.Harness.Adapter.Message
+  alias Jido.Harness.{ApprovalResponse, Error, ID, RunRequest, SessionRequest, TurnRequest}
   alias Jido.Harness.SessionAdapters.ACP
 
   @session_fields [

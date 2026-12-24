@@ -1,9 +1,10 @@
 defmodule Jido.Harness.Session.SignalStore do
   @moduledoc false
 
-  alias Jido.Harness.{Redaction, SessionInfo, Signal, SignalLog, TextTail}
   alias Jido.Harness.Adapter.Message
+  alias Jido.Harness.{Redaction, SessionInfo, Signal, SignalLog, TextTail}
   alias Jido.Harness.Session.State
+  alias Jido.Signal.Catalog
 
   @doc false
   @spec append(State.t(), Message.t()) :: State.t()
@@ -114,7 +115,7 @@ defmodule Jido.Harness.Session.SignalStore do
   def record_to_signal(_state, %Jido.Signal{} = signal), do: signal
 
   def record_to_signal(_state, %{"format_version" => 2, "signal" => wire}) do
-    {:ok, signal} = Jido.Signal.Catalog.decode(Signal.catalog(), wire)
+    {:ok, signal} = Catalog.decode(Signal.catalog(), wire)
     signal
   end
 end

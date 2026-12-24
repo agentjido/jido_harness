@@ -1,10 +1,11 @@
 defmodule Jido.Harness.Session.Lifecycle do
   @moduledoc false
 
-  alias Jido.Harness.{ApprovalResponse, Buffer, Error, ID, TurnResult, Waiters}
   alias Jido.Harness.Adapter.Message
+  alias Jido.Harness.{ApprovalResponse, Buffer, Error, ID, TurnResult, Waiters}
   alias Jido.Harness.Session.{ActiveTurn, SignalStore, State, Timers}
   alias Jido.Harness.SessionAdapters.ACP
+  alias Jido.Harness.TextTail
 
   @doc false
   @spec start_turn(State.t(), Jido.Harness.TurnRequest.t(), String.t()) ::
@@ -75,7 +76,7 @@ defmodule Jido.Harness.Session.Lifecycle do
       provider: state.provider,
       provider_session_id: state.provider_session_id,
       status: status,
-      text: Jido.Harness.TextTail.text(text),
+      text: TextTail.text(text),
       text_truncated?: text.truncated?,
       usage: active.usage,
       signals: Enum.filter(Buffer.signals(state.buffer), &(&1.data["turn_id"] == active.id)),
