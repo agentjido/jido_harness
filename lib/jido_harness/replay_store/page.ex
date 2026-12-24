@@ -35,6 +35,7 @@ defmodule Jido.Harness.ReplayStore.Page do
   defstruct Zoi.Struct.struct_fields(@schema)
 
   @doc "Returns the page schema."
+  @spec schema() :: Zoi.schema()
   def schema, do: @schema
 
   @doc "Constructs validated storage state."

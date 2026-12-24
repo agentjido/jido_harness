@@ -26,6 +26,7 @@ defmodule Jido.Harness.ReplayStore.Memory do
   defstruct Zoi.Struct.struct_fields(@schema)
 
   @doc "Returns the memory state schema."
+  @spec schema() :: Zoi.schema()
   def schema, do: @schema
 
   @doc "Constructs validated storage state."

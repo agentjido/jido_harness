@@ -582,17 +582,17 @@ defmodule Jido.Harness.PublicAPITest do
   end
 
   public_api Jido.Harness.ReplayStore.File do
-    @function schema: 0
     @spec new!(keyword() | map()) :: t()
     @spec new(keyword() | map()) :: {:error, term()} | {:ok, t()}
+    @spec schema() :: Zoi.schema()
     @struct journal: :required, latest: :optional
     @type t() :: %Jido.Harness.ReplayStore.File{journal: any(), latest: integer()}
   end
 
   public_api Jido.Harness.ReplayStore.Memory do
-    @function schema: 0
     @spec new!(keyword() | map()) :: t()
     @spec new(keyword() | map()) :: {:error, term()} | {:ok, t()}
+    @spec schema() :: Zoi.schema()
     @struct backend: :optional,
             bytes: :optional,
             count: :optional,
@@ -612,9 +612,9 @@ defmodule Jido.Harness.PublicAPITest do
   end
 
   public_api Jido.Harness.ReplayStore.Page do
-    @function schema: 0
     @spec new!(keyword() | map()) :: t()
     @spec new(keyword() | map()) :: {:error, term()} | {:ok, t()}
+    @spec schema() :: Zoi.schema()
     @struct bytes: :optional,
             gaps: :optional,
             latest_sequence: :optional,
@@ -935,9 +935,9 @@ defmodule Jido.Harness.PublicAPITest do
   end
 
   public_api Jido.Harness.SessionRequest do
-    @function new!: 1
-    @function new: 1
-    @function schema: 0
+    @spec new!(keyword() | map()) :: t()
+    @spec new(term()) :: {:error, Jido.Harness.Error.t()} | {:ok, t()}
+    @spec schema() :: Zoi.schema()
     @struct acp_path: :optional,
             add_dirs: :optional,
             allowed_tools: :optional,

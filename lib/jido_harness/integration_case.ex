@@ -283,6 +283,7 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec resume_turn(atom(), Jido.Harness.AdapterSpec.t()) :: Jido.Harness.RunResult.t() | nil
   def resume_turn(provider, spec) do
     first =
       %{prompt: "Reply with exactly: first", runtime_timeout_ms: 300_000}
@@ -309,16 +310,19 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec verify_present!(atom(), Jido.Harness.RunResult.t() | nil, (-> term())) :: term()
   def verify_present!(_provider, nil, _function), do: nil
   def verify_present!(provider, result, function), do: verify!(provider, result, function)
 
   @doc false
+  @spec acp_session_ready?(Jido.Signal.t()) :: boolean()
   def acp_session_ready?(signal) do
     Jido.Harness.Signal.kind(signal) == :provider_message and
       get_in(signal.data, ["payload", "kind"]) == "acp_session_ready"
   end
 
   @doc false
+  @spec selected?(atom()) :: boolean()
   def selected?(provider) do
     case System.get_env("JIDO_HARNESS_INTEGRATION_PROVIDERS") do
       nil -> true
@@ -328,6 +332,7 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec profile() :: :contract | :interactive | :lifecycle | :smoke | :soak
   def profile do
     case System.get_env("JIDO_HARNESS_INTEGRATION_PROFILE", "contract") do
       "smoke" -> :smoke
@@ -339,6 +344,8 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec skip_reason(atom(), :contract | :interactive | :lifecycle | :smoke | :soak | :status) ::
+          String.t() | false
   def skip_reason(provider, kind) do
     cond do
       not selected?(provider) ->
@@ -364,11 +371,13 @@ defmodule Jido.Harness.IntegrationCase do
   defp profile_skip_reason(_kind, _selected), do: nil
 
   @doc false
+  @spec limit_turns(map(), Jido.Harness.AdapterSpec.t()) :: map()
   def limit_turns(request, spec) do
     if :max_turns in spec.normalized_options, do: Map.put(request, :max_turns, 1), else: request
   end
 
   @doc false
+  @spec with_ready_provider(atom(), (Jido.Harness.AdapterSpec.t() -> term())) :: term()
   def with_ready_provider(provider, function) do
     case Jido.Harness.status(provider) do
       {:ok, status} ->
@@ -385,6 +394,7 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec run!(atom(), map(), keyword()) :: Jido.Harness.RunResult.t() | nil
   def run!(provider, request, options) do
     case Jido.Harness.run(provider, request, options) do
       {:ok, %{status: :failed, error: error} = result} ->
@@ -409,6 +419,7 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec cleanup_baseline() :: %{runs: MapSet.t(), sessions: MapSet.t(), processes: MapSet.t()}
   def cleanup_baseline do
     %{
       runs: Run.list() |> Enum.map(& &1.run_id) |> MapSet.new(),
@@ -418,6 +429,7 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec cleanup_since(atom(), %{runs: MapSet.t(), sessions: MapSet.t(), processes: MapSet.t()}) :: :ok
   def cleanup_since(provider, baseline) do
     Session.list(providers: [provider])
     |> Enum.reject(&MapSet.member?(baseline.sessions, &1.session_id))
@@ -447,6 +459,7 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec await!(atom(), String.t(), timeout()) :: Jido.Harness.RunResult.t()
   def await!(provider, run_id, timeout) do
     case Run.await(run_id, timeout) do
       {:ok, result} -> result
@@ -455,6 +468,7 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec await_session_ready(atom(), String.t(), timeout()) :: {:ok, Jido.Harness.SessionInfo.t()}
   def await_session_ready(provider, session_id, timeout) do
     started = System.monotonic_time(:millisecond)
 
@@ -465,6 +479,7 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec live_soak!(atom()) :: term()
   def live_soak!(provider) do
     duration_ms = integer_env!(provider, "JIDO_HARNESS_LIVE_SOAK_DURATION_MS", @default_live_soak_duration_ms, 1)
     interval_ms = integer_env!(provider, "JIDO_HARNESS_LIVE_SOAK_INTERVAL_MS", @default_live_soak_interval_ms, 0)
@@ -497,6 +512,7 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec verify!(atom(), Jido.Harness.RunResult.t(), (-> term())) :: term()
   def verify!(provider, result, function) do
     function.()
   rescue
@@ -506,6 +522,7 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec unavailable!(atom(), term()) :: :ok
   def unavailable!(provider, status) do
     if strict?() do
       failure!(provider, nil, {:unavailable, status})
@@ -516,12 +533,14 @@ defmodule Jido.Harness.IntegrationCase do
   end
 
   @doc false
+  @spec failure!(atom(), String.t() | nil, term()) :: no_return()
   def failure!(provider, run_id, reason) do
     path = write_failure_artifacts(provider, run_id, reason)
     raise ExUnit.AssertionError, message: "#{provider} integration failed; redacted artifacts: #{path}"
   end
 
   @doc false
+  @spec write_failure_artifacts(atom(), String.t() | nil, term()) :: Path.t()
   def write_failure_artifacts(provider, run_id, reason) do
     id = run_id || "no-run"
 

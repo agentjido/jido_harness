@@ -81,9 +81,11 @@ defmodule Jido.Harness.SessionRequest do
   @key_strings Map.new(@keys, &{Atom.to_string(&1), &1})
 
   @doc "Returns the validation schema for session requests."
+  @spec schema() :: Zoi.schema()
   def schema, do: @schema
 
   @doc "Validates an interactive session request."
+  @spec new(term()) :: {:ok, t()} | {:error, Jido.Harness.Error.t()}
   def new(attrs) when is_map(attrs) do
     with {:ok, attrs} <- normalize_keys(attrs),
          :ok <- validate_values(attrs),
@@ -104,6 +106,8 @@ defmodule Jido.Harness.SessionRequest do
   def new(other),
     do: {:error, Error.validation("session request must be a map", details: %{value: inspect(other)})}
 
+  @doc "Validates an interactive session request and raises on invalid input."
+  @spec new!(map() | keyword()) :: t()
   def new!(attrs) do
     case new(attrs) do
       {:ok, request} -> request

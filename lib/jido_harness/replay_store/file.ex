@@ -25,6 +25,7 @@ defmodule Jido.Harness.ReplayStore.File do
   defstruct Zoi.Struct.struct_fields(@schema)
 
   @doc "Returns the file handle schema."
+  @spec schema() :: Zoi.schema()
   def schema, do: @schema
 
   @doc "Constructs validated storage state."
