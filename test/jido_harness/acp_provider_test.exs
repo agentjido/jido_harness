@@ -3,6 +3,7 @@ defmodule Jido.Harness.ACPProviderTest do
 
   alias Jido.Harness.Run
   alias Jido.Harness.Session
+  alias Jido.Harness.SessionAdapters.ACPTransport
   alias Jido.Harness.SessionRequest
   alias Jido.Harness.{Signal, SignalFactory}
   alias Jido.Harness.TestHelpers
@@ -24,6 +25,11 @@ defmodule Jido.Harness.ACPProviderTest do
     end)
 
     :ok
+  end
+
+  test "attachment file URIs preserve the Windows drive colon and encode the file name" do
+    assert ACPTransport.file_uri("c:/work/notes#1.txt") == "file:///c:/work/notes%231.txt"
+    assert ACPTransport.file_uri("/tmp/a b/x?.txt") == "file:///tmp/a%20b/x%3F.txt"
   end
 
   test "OpenCode resumes finite runs through ACP session loading" do
