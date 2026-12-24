@@ -131,6 +131,7 @@ defmodule Jido.Harness.Amp.CLI do
   defp tail(value) when byte_size(value) <= 8_192, do: value
   defp tail(value), do: binary_part(value, byte_size(value) - 8_192, 8_192)
   defp binary(value) when is_binary(value), do: value
+  defp binary(%{"encoding" => "base64", "data" => data}), do: Base.decode64!(data)
   defp binary(value), do: inspect(value)
 
   defp cleanup(process_id) do

@@ -65,9 +65,13 @@ defmodule Jido.Harness.TurnRequest do
 
   def text(%__MODULE__{content: content}) do
     content
-    |> Enum.filter(&(Map.get(&1, :type) in [:text, "text"]))
+    |> Enum.filter(&text_block?/1)
     |> Enum.map_join("\n", &(Map.get(&1, :text) || Map.get(&1, "text") || ""))
   end
+
+  @doc false
+  @spec text_block?(map()) :: boolean()
+  def text_block?(block), do: (Map.get(block, :type) || Map.get(block, "type")) in [:text, "text"]
 
   defp validate_input(attrs) do
     prompt = Map.get(attrs, :prompt)

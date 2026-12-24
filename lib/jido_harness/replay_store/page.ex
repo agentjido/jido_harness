@@ -22,14 +22,18 @@ defmodule Jido.Harness.ReplayStore.Page do
 
   alias Jido.Harness.ReplayStore.Record
 
-  @schema Zoi.struct(__MODULE__, %{
-            records: Zoi.list(Zoi.any()) |> Zoi.default([]),
-            gaps: Zoi.list(Zoi.any()) |> Zoi.default([]),
-            next_cursor: Zoi.integer() |> Zoi.default(0),
-            oldest_sequence: Zoi.integer() |> Zoi.nullish(),
-            latest_sequence: Zoi.integer() |> Zoi.default(0),
-            bytes: Zoi.integer() |> Zoi.default(0)
-          })
+  @schema Zoi.struct(
+            __MODULE__,
+            %{
+              records: Zoi.list(Zoi.any()) |> Zoi.default([]),
+              gaps: Zoi.list(Zoi.any()) |> Zoi.default([]),
+              next_cursor: Zoi.integer() |> Zoi.default(0),
+              oldest_sequence: Zoi.integer() |> Zoi.nullish(),
+              latest_sequence: Zoi.integer() |> Zoi.default(0),
+              bytes: Zoi.integer() |> Zoi.default(0)
+            },
+            coerce: true
+          )
   @type t :: unquote(Zoi.type_spec(@schema))
   @enforce_keys Zoi.Struct.enforce_keys(@schema)
   defstruct Zoi.Struct.struct_fields(@schema)

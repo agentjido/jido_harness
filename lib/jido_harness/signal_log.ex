@@ -5,16 +5,20 @@ defmodule Jido.Harness.SignalLog do
   alias Jido.Harness.ReplayStore.File, as: FileStore
   alias Jido.Harness.ReplayStore.{Memory, Page, Record}
 
-  @schema Zoi.struct(__MODULE__, %{
-            module: Zoi.atom(),
-            handle: Zoi.any() |> Zoi.nullish(),
-            opened?: Zoi.boolean() |> Zoi.default(false),
-            fallback: Zoi.any(),
-            resource: Zoi.map(),
-            latest_sequence: Zoi.integer() |> Zoi.default(0),
-            write_failed?: Zoi.boolean() |> Zoi.default(false),
-            status: Zoi.atom() |> Zoi.default(:healthy)
-          })
+  @schema Zoi.struct(
+            __MODULE__,
+            %{
+              module: Zoi.atom(),
+              handle: Zoi.any() |> Zoi.nullish(),
+              opened?: Zoi.boolean() |> Zoi.default(false),
+              fallback: Zoi.any(),
+              resource: Zoi.map(),
+              latest_sequence: Zoi.integer() |> Zoi.default(0),
+              write_failed?: Zoi.boolean() |> Zoi.default(false),
+              status: Zoi.atom() |> Zoi.default(:healthy)
+            },
+            coerce: true
+          )
   @type t :: unquote(Zoi.type_spec(@schema))
   @enforce_keys Zoi.Struct.enforce_keys(@schema)
   defstruct Zoi.Struct.struct_fields(@schema)

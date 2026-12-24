@@ -177,7 +177,7 @@ defmodule Jido.Harness.Session.RequestValidator do
   defp turn_option_used?(request, :content), do: multimodal_content?(request)
 
   defp multimodal_content?(request) do
-    Enum.any?(request.content, fn block -> Map.get(block, :type) not in [:text, "text"] end)
+    not Enum.all?(request.content, &TurnRequest.text_block?/1)
   end
 
   defp invalid_attachment(state, request) do

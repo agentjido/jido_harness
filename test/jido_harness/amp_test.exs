@@ -15,7 +15,7 @@ defmodule Jido.Harness.AmpTest do
   use ExUnit.Case, async: false
 
   alias Jido.Harness.{Amp, Error}
-  alias Jido.Harness.Amp.{CLI, CLIConfig, Orb, OrbRequest, Status}
+  alias Jido.Harness.Amp.{CLI, CLIConfig, Command, Orb, OrbRequest, Status}
 
   @environment ~w(
     AMP_API_KEY
@@ -221,4 +221,237 @@ defmodule Jido.Harness.AmpTest do
 
     assert {:ok, "managed-control\n"} = CLI.run(["managed-control"], config)
   end
+
+  test "status reports a missing CLI as not installed and not ready" do
+    System.put_env("AMP_CLI_PATH", missing_path())
+
+    assert {:ok, %Status{installed: false, authenticated: true, ready: false, executable: nil}} = Amp.status()
+  end
+
+  test "status surfaces invalid environment defaults" do
+    System.put_env("JIDO_HARNESS_AMP_TIMEOUT_MS", "soon")
+    assert {:error, %Error{category: :configuration, message: message}} = Amp.status()
+    assert message == "JIDO_HARNESS_AMP_TIMEOUT_MS must be a positive integer"
+
+    System.delete_env("JIDO_HARNESS_AMP_TIMEOUT_MS")
+    System.put_env("JIDO_HARNESS_AMP_VISIBILITY", "public")
+    assert {:error, %Error{category: :validation, details: %{visibility: "public"}}} = Amp.status()
+  end
+
+  test "transport configuration rejects non-positive limits, blank CLI paths, and missing directories" do
+    System.put_env("JIDO_HARNESS_AMP_MAX_OUTPUT_BYTES", "0")
+
+    assert {:error, %Error{category: :configuration, provider: :amp, details: %{value: 0}} = error} =
+             CLIConfig.from_env()
+
+    assert error.message == "JIDO_HARNESS_AMP_MAX_OUTPUT_BYTES must be a positive integer"
+
+    assert {:error, %Error{message: "timeout_ms must be a positive integer", details: %{value: -1}}} =
+             CLIConfig.from_env(timeout_ms: -1, max_output_bytes: 10)
+
+    assert {:error, %Error{message: "AMP_CLI_PATH must be a non-empty executable name or path"}} =
+             CLIConfig.from_env(cli_path: "  ", max_output_bytes: 10)
+
+    missing = missing_path()
+
+    assert {:error, %Error{message: "JIDO_HARNESS_AMP_CWD must be an existing directory", details: %{cwd: ^missing}}} =
+             CLIConfig.from_env(cwd: missing, max_output_bytes: 10)
+
+    System.put_env("AMP_API_KEY", "sgamp_ ")
+    assert {:error, %Error{message: "AMP_API_KEY must be an sgamp_ access token"}} = CLIConfig.from_env()
+    refute CLIConfig.authenticated?()
+  end
+
+  test "rejects invalid list, continue, and thread options before running the CLI" do
+    assert {:error, %Error{category: :validation, message: "include_archived must be a boolean"}} =
+             Amp.list_threads(include_archived: "yes")
+
+    assert {:error, %Error{message: "offset must be a non-negative integer"}} = Amp.list_threads(offset: -1)
+
+    assert {:error, %Error{message: "unknown Amp control option", details: %{key: :sort}}} =
+             Amp.list_threads(sort: :asc)
+
+    assert {:error, %Error{message: "Amp thread must be a T- identifier or thread URL"}} = Amp.export_thread(nil)
+    assert {:error, %Error{message: "prompt must be a non-empty string"}} = Amp.continue_orb("T-one", "   ")
+    assert {:error, %Error{message: "prompt must be a non-empty string"}} = Amp.continue_orb("T-one", :prompt)
+    assert {:error, %Error{message: "labels must be a list of strings"}} = Amp.continue_orb("T-one", "Go", labels: "x")
+
+    assert {:error, %Error{message: "list values must be non-empty strings"}} =
+             Amp.continue_orb("T-one", "Go", attachments: [""])
+
+    refute_received {:amp_cli, _argv, _config}
+  end
+
+  test "reports CLI output that is not a thread URL or the expected JSON shape" do
+    Process.put(:amp_cli_result, {:error, Error.new(:provider, "cli refused")})
+    assert {:error, %Error{message: "cli refused"}} = Amp.archive_thread("https://ampcode.com/threads/T-one")
+    assert_receive {:amp_cli, argv, %CLIConfig{}}
+    assert Enum.take(argv, -3) == ["threads", "archive", "T-one"]
+
+    Process.put(:amp_cli_result, {:ok, "queued without a link\n"})
+
+    assert {:error, %Error{category: :provider, message: "Amp CLI did not return a thread URL"}} =
+             Amp.start_orb("Work")
+
+    Process.put(:amp_cli_result, {:ok, "not json"})
+
+    assert {:error,
+            %Error{category: :provider, message: "Amp thread list was not valid JSON", cause: %Jason.DecodeError{}}} =
+             Amp.list_threads()
+
+    Process.put(:amp_cli_result, {:ok, ~s({"threads":[]})})
+    assert {:error, %Error{message: "Amp thread list was not a JSON array"}} = Amp.list_threads()
+
+    Process.put(:amp_cli_result, {:ok, ~s([])})
+    assert {:error, %Error{message: "Amp thread export was not a JSON object"}} = Amp.export_thread("T-one")
+  end
+
+  test "Orb requests normalize string keys and reject unknown or malformed values" do
+    assert %OrbRequest{prompt: "Work", project: "acme/app", visibility: :group, labels: ["a"]} =
+             OrbRequest.new!(prompt: "Work", project: "acme/app", visibility: "group", labels: ["a"])
+
+    assert {:error, %Error{message: "unknown Amp Orb request option", details: %{key: "branch"}}} =
+             OrbRequest.new(%{"prompt" => "Work", "branch" => "main"})
+
+    assert {:error, %Error{message: "unknown Amp Orb request option", details: %{key: :branch}}} =
+             OrbRequest.new(prompt: "Work", branch: "main")
+
+    assert {:error, %Error{message: "invalid Amp thread visibility", details: %{visibility: "public"}}} =
+             OrbRequest.new(prompt: "Work", visibility: "public")
+
+    assert {:error, %Error{message: "invalid Amp Orb request"}} = OrbRequest.new(prompt: "Work", visibility: :public)
+    assert {:error, %Error{message: "title must be a non-empty string"}} = OrbRequest.new(prompt: "Work", title: " ")
+    assert {:error, %Error{message: "prompt must be a non-empty string"}} = OrbRequest.new(%{})
+
+    assert {:error, %Error{message: "features must contain non-empty strings"}} =
+             OrbRequest.new(prompt: "Work", features: "fast")
+
+    assert {:error, %Error{message: "Amp Orb request must be a map or keyword list"}} = OrbRequest.new(["Work"])
+
+    assert {:error, %Error{message: "Amp Orb request must be a map or keyword list", details: %{value: ~s("Work")}}} =
+             OrbRequest.new("Work")
+
+    assert_raise Error, "unknown Amp Orb request option", fn -> OrbRequest.new!(%{1 => "Work"}) end
+  end
+
+  test "Orb references require a thread ID and URL" do
+    assert %Orb{thread_id: "T-one", url: "https://ampcode.com/threads/T-one"} =
+             Orb.new!(%{thread_id: "T-one", url: "https://ampcode.com/threads/T-one"})
+
+    assert {:error, %Error{category: :validation, message: "invalid Amp Orb reference"}} = Orb.new(thread_id: "T-one")
+    assert_raise Error, "invalid Amp Orb reference", fn -> Orb.new!(thread_id: 1, url: "x") end
+  end
+
+  test "commands omit empty options and render every optional start flag" do
+    request = %OrbRequest{
+      prompt: "Work",
+      project: "",
+      orb_provider: "aws",
+      profile: "ci",
+      features: [],
+      labels: [],
+      attachments: ["/tmp/a.txt"]
+    }
+
+    assert Command.start(request) == [
+             "--no-color",
+             "--no-notifications",
+             "--no-ide",
+             "--no-archive-after-execute",
+             "-ox",
+             "Work",
+             "--orb-provider",
+             "aws",
+             "--profile",
+             "ci",
+             "--attach",
+             "/tmp/a.txt"
+           ]
+
+    assert Command.list([]) == ["--no-color", "--no-notifications", "--no-ide", "threads", "list", "--json"]
+    assert Command.list(include_archived: false, offset: 0) |> Enum.take(-2) == ["--offset", "0"]
+  end
+
+  describe "the production CLI runner" do
+    setup do
+      Application.put_env(:jido_harness, :amp_cli_runner, CLI)
+      directory = Path.join(System.tmp_dir!(), "jido-harness-amp-cli-#{System.unique_integer([:positive])}")
+      File.mkdir_p!(directory)
+      on_exit(fn -> File.rm_rf!(directory) end)
+      {:ok, directory: directory}
+    end
+
+    test "output that is not UTF-8 comes back as the original bytes", %{directory: directory} do
+      script = script(directory, "bytes", "printf 'ok\\377'")
+      {:ok, config} = CLIConfig.from_env(cli_path: script, timeout_ms: 5_000)
+
+      assert {:ok, <<"ok", 255>>} = CLI.run([], config)
+    end
+
+    test "a non-zero exit is a provider error with the output tails", %{directory: directory} do
+      script = script(directory, "fail", "printf partial\nprintf boom >&2\nexit 3")
+      {:ok, config} = CLIConfig.from_env(cli_path: script, timeout_ms: 5_000)
+
+      assert {:error, %Error{category: :provider, provider: :amp, message: "Amp CLI control command failed"} = error} =
+               CLI.run([], config)
+
+      assert error.details == %{state: :failed, exit_status: 3, stdout: "partial", stderr: "boom"}
+    end
+
+    test "only the last 8 KiB of failed command output is kept", %{directory: directory} do
+      script = script(directory, "noisy", "head -c 9000 /dev/zero | tr '\\0' a\nprintf END\nexit 1")
+      {:ok, config} = CLIConfig.from_env(cli_path: script, timeout_ms: 5_000)
+
+      assert {:error, %Error{details: %{stdout: stdout, stderr: ""}}} = CLI.run([], config)
+      assert byte_size(stdout) == 8_192
+      assert String.ends_with?(stdout, "aaaEND")
+    end
+
+    test "a command that outlives its timeout is a timeout error", %{directory: directory} do
+      script = script(directory, "slow", "printf started\nexec sleep 5")
+      {:ok, config} = CLIConfig.from_env(cli_path: script, timeout_ms: 150)
+
+      assert {:error, %Error{category: :timeout, message: "Amp CLI control command timed out", details: details}} =
+               CLI.run([], config)
+
+      assert details.state == :timed_out
+      assert details.stdout == "started"
+    end
+
+    test "output beyond the configured byte limit is rejected", %{directory: directory} do
+      script = script(directory, "large", "printf 0123456789")
+      {:ok, config} = CLIConfig.from_env(cli_path: script, timeout_ms: 5_000, max_output_bytes: 4)
+
+      assert {:error, %Error{category: :process, details: %{limit: 4, bytes: 10}} = error} = CLI.run([], config)
+      assert error.message == "Amp CLI output exceeded the configured byte limit"
+    end
+
+    test "output larger than the replay read budget is rejected as incomplete", %{directory: directory} do
+      script = script(directory, "flood", "head -c 1500000 /dev/zero | tr '\\0' a")
+      {:ok, config} = CLIConfig.from_env(cli_path: script, timeout_ms: 5_000, max_output_bytes: 1)
+
+      assert {:error,
+              %Error{category: :process, details: %{gaps: gaps, next_cursor: next, output_cursor: total}} = error} =
+               CLI.run([], config)
+
+      assert error.message == "Amp CLI output exceeded the control response limit"
+      assert gaps != [] or next < total
+    end
+
+    test "a missing executable fails without output" do
+      {:ok, config} = CLIConfig.from_env(cli_path: missing_path(), timeout_ms: 5_000)
+
+      assert {:error, %Error{category: :provider, details: details}} = CLI.run([], config)
+      assert details == %{state: :failed, exit_status: nil, stdout: "", stderr: ""}
+    end
+  end
+
+  defp script(directory, name, body) do
+    path = Path.join(directory, name)
+    File.write!(path, "#!/bin/sh\n#{body}\n")
+    File.chmod!(path, 0o755)
+    path
+  end
+
+  defp missing_path, do: Path.join(System.tmp_dir!(), "jido-harness-missing-#{System.unique_integer([:positive])}")
 end

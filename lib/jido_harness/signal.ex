@@ -180,6 +180,6 @@ defmodule Jido.Harness.Signal do
   defp stringify(%_{} = value), do: value |> Map.from_struct() |> stringify()
   defp stringify(value) when is_map(value), do: Map.new(value, fn {key, item} -> {to_string(key), stringify(item)} end)
   defp stringify(value) when is_list(value), do: Enum.map(value, &stringify/1)
-  defp stringify(value) when is_atom(value) and not is_nil(value), do: Atom.to_string(value)
+  defp stringify(value) when is_atom(value) and not is_nil(value) and not is_boolean(value), do: Atom.to_string(value)
   defp stringify(value), do: value
 end

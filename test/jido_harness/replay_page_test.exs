@@ -135,4 +135,17 @@ defmodule Jido.Harness.ReplayPageTest do
     assert Process.alive?(worker)
     DynamicSupervisor.terminate_child(Jido.Harness.ProcessSupervisor, worker)
   end
+
+  test "page and memory state constructors build states from attributes" do
+    assert {:ok, %Page{next_cursor: 1, records: [], bytes: 0}} = Page.new(next_cursor: 1)
+    assert %Memory{data: nil, count: 0} = Memory.new!(data: nil)
+  end
+
+  test "page and memory state constructors reject invalid attributes" do
+    for module <- [Page, Memory] do
+      assert %Zoi.Types.Struct{} = module.schema()
+      assert {:error, [_ | _]} = module.new(%{bytes: "not an integer"})
+      assert_raise ArgumentError, "invalid storage state", fn -> module.new!(bytes: "x") end
+    end
+  end
 end

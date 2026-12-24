@@ -136,6 +136,10 @@ defmodule Jido.Harness.SessionManagerTest do
              Session.send_message(session_id, %{prompt: "hello", provider_options: %{unknown: true}})
 
     assert {:ok, %{state: :idle}} = Session.info(session_id)
+
+    # Decoded JSON gives string keys; a plain text block is not multimodal input.
+    assert {:ok, turn_id} = Session.send_message(session_id, %{content: [%{"type" => "text", "text" => "hello"}]})
+    assert {:ok, %{status: :completed}} = Session.await(session_id, turn_id, 5_000)
   end
 
   test "drops late events after a turn terminal" do

@@ -12,15 +12,19 @@ defmodule Jido.Harness.ReplayStore.Memory do
   alias Jido.Harness.ReplayStore
   alias Jido.Harness.ReplayStore.{Page, Record}
 
-  @schema Zoi.struct(__MODULE__, %{
-            data: Zoi.any(),
-            backend: Zoi.atom() |> Zoi.default(:tree),
-            bytes: Zoi.integer() |> Zoi.default(0),
-            count: Zoi.integer() |> Zoi.default(0),
-            latest: Zoi.integer() |> Zoi.default(0),
-            max_bytes: Zoi.integer() |> Zoi.default(1_048_576),
-            max_signals: Zoi.integer() |> Zoi.default(10_000)
-          })
+  @schema Zoi.struct(
+            __MODULE__,
+            %{
+              data: Zoi.any(),
+              backend: Zoi.atom() |> Zoi.default(:tree),
+              bytes: Zoi.integer() |> Zoi.default(0),
+              count: Zoi.integer() |> Zoi.default(0),
+              latest: Zoi.integer() |> Zoi.default(0),
+              max_bytes: Zoi.integer() |> Zoi.default(1_048_576),
+              max_signals: Zoi.integer() |> Zoi.default(10_000)
+            },
+            coerce: true
+          )
   @type t :: unquote(Zoi.type_spec(@schema))
   @enforce_keys Zoi.Struct.enforce_keys(@schema)
   defstruct Zoi.Struct.struct_fields(@schema)

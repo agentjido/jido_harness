@@ -16,10 +16,14 @@ defmodule Jido.Harness.ReplayStore.File do
   alias Jido.Harness.ReplayStore
   alias Jido.Harness.ReplayStore.{Page, Record}
 
-  @schema Zoi.struct(__MODULE__, %{
-            journal: Zoi.any(),
-            latest: Zoi.integer() |> Zoi.default(0)
-          })
+  @schema Zoi.struct(
+            __MODULE__,
+            %{
+              journal: Zoi.any(),
+              latest: Zoi.integer() |> Zoi.default(0)
+            },
+            coerce: true
+          )
   @type t :: unquote(Zoi.type_spec(@schema))
   @enforce_keys Zoi.Struct.enforce_keys(@schema)
   defstruct Zoi.Struct.struct_fields(@schema)
