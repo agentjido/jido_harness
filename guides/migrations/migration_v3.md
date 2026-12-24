@@ -6,8 +6,10 @@ transports.
 
 ## Required versions
 
-Version 3 uses `jido_signal ~> 3.0.0-beta.5` for its public Signal types. It
-does not require the `jido` Agent runtime, `jido_action`, or `runic`.
+Version 3 takes its public Signal types from `jido ~> 3.0.0-beta.3`, the single
+Jido 3 package that replaces `jido_signal`, `jido_action` and `jido_ai`. Remove
+any direct `jido_signal` dependency: it defines the same `Jido.Signal` modules.
+Harness uses only `Jido.Signal` and `Jido.Signal.Codec` from `jido`.
 
 ## Native primitives
 

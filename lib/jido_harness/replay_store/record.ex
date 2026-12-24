@@ -10,7 +10,7 @@ defmodule Jido.Harness.ReplayStore.Record do
 
     wire =
       signal
-      |> Jido.Signal.to_map()
+      |> Jido.Signal.Codec.to_map()
       |> sanitize(secrets)
       |> redact_wire(secrets)
 

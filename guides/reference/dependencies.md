@@ -16,13 +16,18 @@ Harness requires `arbor_acp ~> 1.0.0-rc.1` from Hex. It provides the
 `Arbor.ACP.Client`, handler callbacks, and transport contract. Its required
 `arbor_rpc` dependency supplies shared protocol primitives. Harness does not
 need `arbor_acp_adapters` or `arbor_mcp`; it retains its own provider adapters
-and managed-process transport. Zoi uses the 0.18 line.
+and managed-process transport. Zoi uses the 0.19 line that `jido` 3 requires;
+Harness itself also accepts zoi 0.20.
+
+Harness requires `jido ~> 3.0.0-beta.3` for `Jido.Signal`. Jido 3 consolidates
+Actions, Signals and AI into one package, so it brings its runtime dependencies
+with it. Harness calls only the Signal and Codec modules.
 
 `arbor_rpc` builds its own native subprocess helper on macOS and Linux and
 requires a C17 compiler. Harness continues to use its bundled erlexec engine
 for managed processes; this migration does not select Arbor's process backend.
 
-Harness does not require provider SDKs, `jido`, `jido_shell`, Sprites, or
+Harness does not require provider SDKs, `jido_shell`, Sprites, or
 Splode. Provider routing, workspace provisioning, retries, and durable job
 storage belong to the host application.
 
