@@ -221,41 +221,43 @@ defmodule Jido.Harness.RunWorker do
   end
 
   defp invoke_acp(session_request, turn_request, context, owner) do
-    try do
-      case ACP.stream(session_request, turn_request, context) do
-        {:ok, stream} ->
-          if Enumerable.impl_for(stream) do
-            Enum.each(stream, fn
-              %Message{} = message -> send(owner, {:adapter_message, message})
-              other -> throw({:invalid_adapter_message, other})
-            end)
+    case ACP.stream(session_request, turn_request, context) do
+      {:ok, stream} ->
+        forward_stream(stream, context, owner)
 
-            :ok
-          else
-            {:error, Error.execution("ACP run did not return an enumerable", provider: context.provider)}
-          end
+      {:error, reason} ->
+        {:error, reason}
 
-        {:error, reason} ->
-          {:error, reason}
-
-        other ->
-          {:error,
-           Error.execution("ACP run returned an invalid result",
-             provider: context.provider,
-             details: %{value: inspect(other)}
-           )}
-      end
-    rescue
-      exception ->
+      other ->
         {:error,
-         Error.execution("ACP run raised",
+         Error.execution("ACP run returned an invalid result",
            provider: context.provider,
-           cause: exception,
-           details: %{message: Exception.message(exception)}
+           details: %{value: inspect(other)}
          )}
-    catch
-      kind, reason ->
-        {:error, Error.execution("ACP run terminated", provider: context.provider, cause: {kind, reason})}
+    end
+  rescue
+    exception ->
+      {:error,
+       Error.execution("ACP run raised",
+         provider: context.provider,
+         cause: exception,
+         details: %{message: Exception.message(exception)}
+       )}
+  catch
+    kind, reason ->
+      {:error, Error.execution("ACP run terminated", provider: context.provider, cause: {kind, reason})}
+  end
+
+  defp forward_stream(stream, context, owner) do
+    if Enumerable.impl_for(stream) do
+      Enum.each(stream, fn
+        %Message{} = message -> send(owner, {:adapter_message, message})
+        other -> throw({:invalid_adapter_message, other})
+      end)
+
+      :ok
+    else
+      {:error, Error.execution("ACP run did not return an enumerable", provider: context.provider)}
     end
   end
 

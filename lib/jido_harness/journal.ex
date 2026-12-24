@@ -56,9 +56,8 @@ defmodule Jido.Harness.Journal do
            segment_bytes: Map.get(config, :segment_bytes, 8 * 1_024 * 1_024),
            disk_limit_bytes: Map.get(config, :disk_limit_bytes, 256 * 1_024 * 1_024),
            max_signals: Map.get(config, :max_signals, 1_000_000)
-         },
-         {:ok, state} <- load_or_create(state) do
-      {:ok, state}
+         } do
+      load_or_create(state)
     end
   end
 
@@ -145,11 +144,7 @@ defmodule Jido.Harness.Journal do
         |> Enum.sort_by(&elem(&1, 0))
         |> Enum.filter(fn {_number, segment} -> segment.last > cursor end)
         |> Enum.reduce_while({:ok, initial}, fn {_number, segment}, {:ok, acc} ->
-          case read_segment(segment, cursor, acc) do
-            {:ok, %{remaining: 0} = acc} -> {:halt, {:ok, acc}}
-            {:ok, acc} -> {:cont, {:ok, acc}}
-            {:error, _reason, _acc} = error -> {:halt, error}
-          end
+          segment |> read_segment(cursor, acc) |> continue_replay()
         end)
       end
 
@@ -178,16 +173,26 @@ defmodule Jido.Harness.Journal do
     {records, state}
   end
 
-  defp read_segment(segment, cursor, acc) do
-    case File.open(segment.path, [:read, :binary, :raw, read_ahead: @read_ahead], fn device ->
-           acc = %{acc | segments_opened: acc.segments_opened + 1}
+  defp continue_replay({:ok, %{remaining: 0} = acc}), do: {:halt, {:ok, acc}}
+  defp continue_replay({:ok, acc}), do: {:cont, {:ok, acc}}
+  defp continue_replay({:error, _reason, _acc} = error), do: {:halt, error}
 
-           case :file.position(device, Index.offset(segment, cursor)) do
-             {:ok, _offset} -> read_records(device, cursor, acc)
-             {:error, reason} -> {:error, reason, acc}
-           end
-         end) do
+  defp read_segment(segment, cursor, acc) do
+    case File.open(
+           segment.path,
+           [:read, :binary, :raw, read_ahead: @read_ahead],
+           &read_device(&1, segment, cursor, acc)
+         ) do
       {:ok, result} -> result
+      {:error, reason} -> {:error, reason, acc}
+    end
+  end
+
+  defp read_device(device, segment, cursor, acc) do
+    acc = %{acc | segments_opened: acc.segments_opened + 1}
+
+    case :file.position(device, Index.offset(segment, cursor)) do
+      {:ok, _offset} -> read_records(device, cursor, acc)
       {:error, reason} -> {:error, reason, acc}
     end
   end
@@ -198,24 +203,24 @@ defmodule Jido.Harness.Journal do
     case :file.read_line(device) do
       {:ok, line} ->
         acc = %{acc | decoded_records: acc.decoded_records + 1, read_bytes: acc.read_bytes + byte_size(line)}
-
-        acc =
-          case Jason.decode(line) do
-            {:ok, %{"sequence" => sequence} = record} when is_integer(sequence) and sequence > acc.last_sequence ->
-              separator = if :binary.last(line) == ?\n, do: 1, else: 0
-              retain_record(acc, record, byte_size(line) - separator)
-
-            _other ->
-              acc
-          end
-
-        read_records(device, cursor, acc)
+        read_records(device, cursor, decode_record(acc, line))
 
       :eof ->
         {:ok, acc}
 
       {:error, reason} ->
         {:error, reason, acc}
+    end
+  end
+
+  defp decode_record(acc, line) do
+    case Jason.decode(line) do
+      {:ok, %{"sequence" => sequence} = record} when is_integer(sequence) and sequence > acc.last_sequence ->
+        separator = if :binary.last(line) == ?\n, do: 1, else: 0
+        retain_record(acc, record, byte_size(line) - separator)
+
+      _other ->
+        acc
     end
   end
 
@@ -286,36 +291,7 @@ defmodule Jido.Harness.Journal do
         create_segment(state)
 
       paths ->
-        state =
-          Enum.reduce(paths, state, fn path, state ->
-            {number, ""} = Integer.parse(Path.basename(path, ".jsonl"))
-
-            segment =
-              Enum.reduce(File.stream!(path, :line, []), Index.new(path), fn line, segment ->
-                sequence =
-                  case Jason.decode(line) do
-                    {:ok, %{"sequence" => sequence}}
-                    when is_integer(sequence) and sequence > segment.last and sequence > state.latest_sequence ->
-                      sequence
-
-                    _other ->
-                      nil
-                  end
-
-                Index.append(segment, sequence, byte_size(line))
-              end)
-
-            %{
-              state
-              | segment: number,
-                path: path,
-                current_bytes: segment.bytes,
-                total_bytes: state.total_bytes + segment.bytes,
-                retained_signals: state.retained_signals + segment.count,
-                latest_sequence: max(state.latest_sequence, segment.last),
-                segments: Map.put(state.segments, number, segment)
-            }
-          end)
+        state = Enum.reduce(paths, state, &load_segment/2)
 
         first =
           state.segments |> Map.values() |> Enum.map(& &1.first) |> Enum.reject(&is_nil/1) |> Enum.min(fn -> nil end)
@@ -330,6 +306,37 @@ defmodule Jido.Harness.Journal do
     end
   rescue
     error -> {:error, error}
+  end
+
+  defp load_segment(path, state) do
+    {number, ""} = Integer.parse(Path.basename(path, ".jsonl"))
+
+    segment =
+      Enum.reduce(File.stream!(path, :line, []), Index.new(path), fn line, segment ->
+        Index.append(segment, indexed_sequence(line, segment, state), byte_size(line))
+      end)
+
+    %{
+      state
+      | segment: number,
+        path: path,
+        current_bytes: segment.bytes,
+        total_bytes: state.total_bytes + segment.bytes,
+        retained_signals: state.retained_signals + segment.count,
+        latest_sequence: max(state.latest_sequence, segment.last),
+        segments: Map.put(state.segments, number, segment)
+    }
+  end
+
+  defp indexed_sequence(line, segment, state) do
+    case Jason.decode(line) do
+      {:ok, %{"sequence" => sequence}}
+      when is_integer(sequence) and sequence > segment.last and sequence > state.latest_sequence ->
+        sequence
+
+      _other ->
+        nil
+    end
   end
 
   defp prune(state)

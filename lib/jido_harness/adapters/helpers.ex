@@ -118,18 +118,10 @@ defmodule Jido.Harness.Adapters.Helpers do
     script = Path.join(directory, "install.sh")
     timeout = Keyword.get(options, :timeout, 300_000)
 
-    with :ok <- File.mkdir(directory) do
-      try do
-        with {:ok, download_output} <-
-               run_install_process(provider, %{executable: "curl", argv: ["-fsS", url, "-o", script]}, timeout),
-             {:ok, install_output} <-
-               run_install_process(provider, %{executable: "bash", argv: [script]}, timeout) do
-          {:ok, %{provider: provider, status: :installed, output: download_output <> install_output}}
-        end
-      after
-        File.rm_rf(directory)
-      end
-    else
+    case File.mkdir(directory) do
+      :ok ->
+        download_and_install(provider, url, directory, script, timeout)
+
       {:error, reason} ->
         {:error,
          Error.new(:process, "could not create provider installation directory",
@@ -137,6 +129,17 @@ defmodule Jido.Harness.Adapters.Helpers do
            cause: reason
          )}
     end
+  end
+
+  defp download_and_install(provider, url, directory, script, timeout) do
+    with {:ok, download_output} <-
+           run_install_process(provider, %{executable: "curl", argv: ["-fsS", url, "-o", script]}, timeout),
+         {:ok, install_output} <-
+           run_install_process(provider, %{executable: "bash", argv: [script]}, timeout) do
+      {:ok, %{provider: provider, status: :installed, output: download_output <> install_output}}
+    end
+  after
+    File.rm_rf(directory)
   end
 
   defp run_install_process(provider, spec, timeout) do

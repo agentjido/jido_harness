@@ -24,9 +24,10 @@ defmodule Jido.Harness.Amp do
   @spec status() :: Jido.Harness.result(Status.t())
   def status do
     with {:ok, config} <- CLIConfig.from_env([], false),
-         {:ok, defaults} <- request_defaults(),
-         executable = resolved_executable(config.cli_path),
-         authenticated = CLIConfig.authenticated?() do
+         {:ok, defaults} <- request_defaults() do
+      executable = resolved_executable(config.cli_path)
+      authenticated = CLIConfig.authenticated?()
+
       Status.new(%{
         installed: not is_nil(executable),
         authenticated: authenticated,

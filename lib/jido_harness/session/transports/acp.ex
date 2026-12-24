@@ -763,7 +763,7 @@ defmodule Jido.Harness.SessionAdapters.ACPTransport do
 
   defp set_model(client, provider_session_id, model) do
     case Client.set_config_option(client, provider_session_id, "model", model) do
-      {:error, %{"code" => -32601}} -> Client.set_model(client, provider_session_id, model)
+      {:error, %{"code" => -32_601}} -> Client.set_model(client, provider_session_id, model)
       result -> result
     end
   end

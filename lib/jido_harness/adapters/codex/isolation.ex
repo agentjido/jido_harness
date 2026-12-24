@@ -38,10 +38,7 @@ defmodule Jido.Harness.Adapters.Codex.Isolation do
     with {:ok, options} <- options(request.provider_options) do
       applied = applied_controls(capabilities)
 
-      case Enum.find(options, fn {key, enabled} ->
-             {_variable, capability} = Keyword.fetch!(@controls, key)
-             enabled and applied[capability] != true
-           end) do
+      case Enum.find(options, &unapplied_control?(&1, applied)) do
         nil ->
           :ok
 
@@ -53,6 +50,11 @@ defmodule Jido.Harness.Adapters.Codex.Isolation do
            )}
       end
     end
+  end
+
+  defp unapplied_control?({key, enabled}, applied) do
+    {_variable, capability} = Keyword.fetch!(@controls, key)
+    enabled and applied[capability] != true
   end
 
   defp applied_controls(%{"_meta" => %{"codex" => %{"isolation" => applied}}}) when is_map(applied),

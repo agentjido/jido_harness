@@ -36,9 +36,8 @@ defmodule Jido.Harness.TurnRequest do
 
   def new(attrs) when is_map(attrs) do
     with {:ok, attrs} <- normalize_keys(attrs),
-         :ok <- validate_input(attrs),
-         {:ok, request} <- parse(attrs) do
-      {:ok, request}
+         :ok <- validate_input(attrs) do
+      parse(attrs)
     end
   end
 
@@ -67,8 +66,7 @@ defmodule Jido.Harness.TurnRequest do
   def text(%__MODULE__{content: content}) do
     content
     |> Enum.filter(&(Map.get(&1, :type) in [:text, "text"]))
-    |> Enum.map(&(Map.get(&1, :text) || Map.get(&1, "text") || ""))
-    |> Enum.join("\n")
+    |> Enum.map_join("\n", &(Map.get(&1, :text) || Map.get(&1, "text") || ""))
   end
 
   defp validate_input(attrs) do
@@ -83,16 +81,17 @@ defmodule Jido.Harness.TurnRequest do
       shadow = Enum.find(Map.keys(provider_options), &shadows_normalized?/1) ->
         {:error, Error.validation("provider_options cannot shadow normalized fields", details: %{key: shadow})}
 
-      is_binary(prompt) and String.trim(prompt) != "" and content == [] ->
-        :ok
-
-      is_nil(prompt) and is_list(content) and content != [] ->
+      valid_input?(prompt, content) ->
         :ok
 
       true ->
         {:error, Error.validation("turn requires either a non-empty prompt or content blocks")}
     end
   end
+
+  defp valid_input?(prompt, []) when is_binary(prompt), do: String.trim(prompt) != ""
+  defp valid_input?(nil, [_ | _]), do: true
+  defp valid_input?(_prompt, _content), do: false
 
   defp shadows_normalized?(key) when is_atom(key), do: key in @keys
   defp shadows_normalized?(key) when is_binary(key), do: Map.has_key?(@key_strings, key)

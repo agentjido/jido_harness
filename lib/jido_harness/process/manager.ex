@@ -128,22 +128,19 @@ defmodule Jido.Harness.ProcessManager do
   @doc "Waits for termination without cancelling the process when the wait times out."
   def await_process(id, timeout \\ :infinity) do
     with :ok <- Validation.await_timeout(timeout) do
-      case info_process(id) do
-        {:ok, info} when timeout == 0 ->
-          if ProcessInfo.terminal?(info), do: {:ok, info}, else: {:error, :timeout}
-
-        {:ok, info} ->
-          if ProcessInfo.terminal?(info) do
-            {:ok, info}
-          else
-            Await.call(Jido.Harness.ProcessRegistry, id, &{:await, &1}, timeout)
-          end
-
-        error ->
-          error
-      end
+      id |> info_process() |> await_info(id, timeout)
     end
   end
+
+  defp await_info({:ok, info}, id, timeout) do
+    cond do
+      ProcessInfo.terminal?(info) -> {:ok, info}
+      timeout == 0 -> {:error, :timeout}
+      true -> Await.call(Jido.Harness.ProcessRegistry, id, &{:await, &1}, timeout)
+    end
+  end
+
+  defp await_info(error, _id, _timeout), do: error
 
   @doc "Writes binary data to the process's standard input."
   def send_input(id, data) when is_binary(data), do: call(id, {:input, data})

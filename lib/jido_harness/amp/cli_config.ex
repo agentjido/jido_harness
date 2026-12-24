@@ -38,9 +38,8 @@ defmodule Jido.Harness.Amp.CLIConfig do
            timeout_ms: timeout_ms,
            max_output_bytes: max_output_bytes
          },
-         :ok <- validate_paths(attrs),
-         {:ok, config} <- parse(attrs) do
-      {:ok, config}
+         :ok <- validate_paths(attrs) do
+      parse(attrs)
     end
   end
 

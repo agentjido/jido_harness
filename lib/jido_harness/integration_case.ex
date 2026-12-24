@@ -86,6 +86,18 @@ defmodule Jido.Harness.IntegrationCase do
 
   defmacro harness_contract_tests do
     quote do
+      unquote(status_test())
+      unquote(smoke_test())
+      unquote(detached_run_test())
+      unquote(cancel_test())
+      unquote(resume_test())
+      unquote(interactive_test())
+      unquote(soak_test())
+    end
+  end
+
+  defp status_test do
+    quote do
       @tag skip: Jido.Harness.IntegrationCase.skip_reason(@jido_harness_provider, :status)
       test "#{@jido_harness_provider} exposes a valid adapter and status contract" do
         provider = @jido_harness_provider
@@ -99,7 +111,11 @@ defmodule Jido.Harness.IntegrationCase do
         assert status.session_ready in [true, false]
         assert status.authenticated in [true, false, :unknown]
       end
+    end
+  end
 
+  defp smoke_test do
+    quote do
       @tag skip: Jido.Harness.IntegrationCase.skip_reason(@jido_harness_provider, :smoke)
       test "#{@jido_harness_provider} smoke, Signal, replay, and result contract" do
         provider = @jido_harness_provider
@@ -109,39 +125,36 @@ defmodule Jido.Harness.IntegrationCase do
             %{prompt: "Reply with exactly: harness-ok", runtime_timeout_ms: 300_000}
             |> IntegrationCase.limit_turns(spec)
 
-          case IntegrationCase.run!(provider, request, await_timeout: 360_000) do
-            nil ->
-              :ok
+          result = IntegrationCase.run!(provider, request, await_timeout: 360_000)
 
-            result ->
-              IntegrationCase.verify!(provider, result, fn ->
-                assert result.status == :completed
-                assert result.run_id
-                assert is_binary(result.provider_session_id)
-                assert is_map(result.usage)
-                assert Enum.all?(result.signals, &match?(%Jido.Signal{}, &1))
-                assert Enum.count(result.signals, &Jido.Harness.Signal.terminal?/1) == 1
-                assert result.signals == Enum.sort_by(result.signals, &Jido.Harness.Signal.sequence/1)
+          IntegrationCase.verify_present!(provider, result, fn ->
+            assert result.status == :completed
+            assert result.run_id
+            assert is_binary(result.provider_session_id)
+            assert is_map(result.usage)
+            assert Enum.all?(result.signals, &match?(%Jido.Signal{}, &1))
+            assert Enum.count(result.signals, &Jido.Harness.Signal.terminal?/1) == 1
+            assert result.signals == Enum.sort_by(result.signals, &Jido.Harness.Signal.sequence/1)
 
-                assert Enum.any?(result.signals, fn signal ->
-                         Jido.Harness.Signal.kind(signal) == :provider_message and
-                           get_in(signal.data, ["payload", "kind"]) == "acp_session_ready"
-                       end)
+            assert Enum.any?(result.signals, &IntegrationCase.acp_session_ready?/1)
 
-                assert {:ok, replayed} = Run.replay(result.run_id, limit: 10_000)
+            assert {:ok, replayed} = Run.replay(result.run_id, limit: 10_000)
 
-                assert Enum.map(replayed, &Jido.Harness.Signal.sequence/1) ==
-                         Enum.map(result.signals, &Jido.Harness.Signal.sequence/1)
+            assert Enum.map(replayed, &Jido.Harness.Signal.sequence/1) ==
+                     Enum.map(result.signals, &Jido.Harness.Signal.sequence/1)
 
-                assert {:ok, reattached} = Run.stream(result.run_id, poll_interval_ms: 10)
+            assert {:ok, reattached} = Run.stream(result.run_id, poll_interval_ms: 10)
 
-                assert Enum.map(Enum.to_list(reattached), &Jido.Harness.Signal.sequence/1) ==
-                         Enum.map(replayed, &Jido.Harness.Signal.sequence/1)
-              end)
-          end
+            assert Enum.map(Enum.to_list(reattached), &Jido.Harness.Signal.sequence/1) ==
+                     Enum.map(replayed, &Jido.Harness.Signal.sequence/1)
+          end)
         end)
       end
+    end
+  end
 
+  defp detached_run_test do
+    quote do
       @tag skip: Jido.Harness.IntegrationCase.skip_reason(@jido_harness_provider, :contract)
       test "#{@jido_harness_provider} run survives its starting caller" do
         provider = @jido_harness_provider
@@ -162,7 +175,11 @@ defmodule Jido.Harness.IntegrationCase do
           IntegrationCase.verify!(provider, result, fn -> assert result.status == :completed end)
         end)
       end
+    end
+  end
 
+  defp cancel_test do
+    quote do
       @tag skip: Jido.Harness.IntegrationCase.skip_reason(@jido_harness_provider, :lifecycle)
       test "#{@jido_harness_provider} cancellation is terminal and cleans up" do
         provider = @jido_harness_provider
@@ -183,41 +200,29 @@ defmodule Jido.Harness.IntegrationCase do
           end)
         end)
       end
+    end
+  end
 
+  defp resume_test do
+    quote do
       @tag skip: Jido.Harness.IntegrationCase.skip_reason(@jido_harness_provider, :lifecycle)
       test "#{@jido_harness_provider} resumes a provider session when supported" do
         provider = @jido_harness_provider
 
         IntegrationCase.with_ready_provider(provider, fn spec ->
-          if spec.capabilities.resume? do
-            first =
-              %{prompt: "Reply with exactly: first", runtime_timeout_ms: 300_000}
-              |> IntegrationCase.limit_turns(spec)
-              |> then(&IntegrationCase.run!(provider, &1, await_timeout: 360_000))
+          resumed = if spec.capabilities.resume?, do: IntegrationCase.resume_turn(provider, spec)
 
-            if first && is_binary(first.provider_session_id) do
-              resumed =
-                %{
-                  prompt: "Reply with exactly: resumed",
-                  provider_session_id: first.provider_session_id,
-                  runtime_timeout_ms: 300_000
-                }
-                |> IntegrationCase.limit_turns(spec)
-                |> then(&IntegrationCase.run!(provider, &1, await_timeout: 360_000))
-
-              if resumed do
-                IntegrationCase.verify!(provider, resumed, fn ->
-                  assert resumed.status == :completed
-                  assert resumed.provider_session_id
-                end)
-              end
-            else
-              if first, do: IntegrationCase.unavailable!(provider, :provider_did_not_return_session_id)
-            end
-          end
+          IntegrationCase.verify_present!(provider, resumed, fn ->
+            assert resumed.status == :completed
+            assert resumed.provider_session_id
+          end)
         end)
       end
+    end
+  end
 
+  defp interactive_test do
+    quote do
       @tag skip: Jido.Harness.IntegrationCase.skip_reason(@jido_harness_provider, :interactive)
       test "#{@jido_harness_provider} preserves context across two interactive turns" do
         provider = @jido_harness_provider
@@ -253,7 +258,11 @@ defmodule Jido.Harness.IntegrationCase do
           end
         end)
       end
+    end
+  end
 
+  defp soak_test do
+    quote do
       @tag skip: Jido.Harness.IntegrationCase.skip_reason(@jido_harness_provider, :soak)
       test "#{@jido_harness_provider} keeps one live ACP session healthy under soak" do
         provider = @jido_harness_provider
@@ -271,6 +280,42 @@ defmodule Jido.Harness.IntegrationCase do
         end)
       end
     end
+  end
+
+  @doc false
+  def resume_turn(provider, spec) do
+    first =
+      %{prompt: "Reply with exactly: first", runtime_timeout_ms: 300_000}
+      |> limit_turns(spec)
+      |> then(&run!(provider, &1, await_timeout: 360_000))
+
+    cond do
+      is_nil(first) ->
+        nil
+
+      is_binary(first.provider_session_id) ->
+        %{
+          prompt: "Reply with exactly: resumed",
+          provider_session_id: first.provider_session_id,
+          runtime_timeout_ms: 300_000
+        }
+        |> limit_turns(spec)
+        |> then(&run!(provider, &1, await_timeout: 360_000))
+
+      true ->
+        unavailable!(provider, :provider_did_not_return_session_id)
+        nil
+    end
+  end
+
+  @doc false
+  def verify_present!(_provider, nil, _function), do: nil
+  def verify_present!(provider, result, function), do: verify!(provider, result, function)
+
+  @doc false
+  def acp_session_ready?(signal) do
+    Jido.Harness.Signal.kind(signal) == :provider_message and
+      get_in(signal.data, ["payload", "kind"]) == "acp_session_ready"
   end
 
   @doc false
@@ -299,17 +344,8 @@ defmodule Jido.Harness.IntegrationCase do
       not selected?(provider) ->
         "provider not selected"
 
-      kind == :contract and profile() not in [:contract, :lifecycle] ->
-        "contract profile not selected"
-
-      kind == :lifecycle and profile() != :lifecycle ->
-        "lifecycle profile not selected"
-
-      kind == :interactive and profile() != :interactive ->
-        "interactive profile not selected"
-
-      kind == :soak and profile() != :soak ->
-        "live soak profile not selected"
+      reason = profile_skip_reason(kind, profile()) ->
+        reason
 
       strict?() ->
         false
@@ -318,6 +354,14 @@ defmodule Jido.Harness.IntegrationCase do
         executable_skip_reason(provider)
     end
   end
+
+  defp profile_skip_reason(:contract, selected) when selected not in [:contract, :lifecycle],
+    do: "contract profile not selected"
+
+  defp profile_skip_reason(:lifecycle, selected) when selected != :lifecycle, do: "lifecycle profile not selected"
+  defp profile_skip_reason(:interactive, selected) when selected != :interactive, do: "interactive profile not selected"
+  defp profile_skip_reason(:soak, selected) when selected != :soak, do: "live soak profile not selected"
+  defp profile_skip_reason(_kind, _selected), do: nil
 
   @doc false
   def limit_turns(request, spec) do
@@ -530,20 +574,17 @@ defmodule Jido.Harness.IntegrationCase do
     try do
       case do_await_session_ready(session_id, turn_timeout_ms, started) do
         {:ok, _info} ->
-          process_identity = live_agent_process!(provider, session_id)
-          deadline = System.monotonic_time(:millisecond) + duration_ms
+          soak = %{
+            provider: provider,
+            session_id: session_id,
+            process_identity: live_agent_process!(provider, session_id),
+            deadline: System.monotonic_time(:millisecond) + duration_ms,
+            interval_ms: interval_ms,
+            turn_timeout_ms: turn_timeout_ms,
+            max_turns: max_turns
+          }
 
-          live_soak_turns(
-            provider,
-            session_id,
-            process_identity,
-            deadline,
-            interval_ms,
-            turn_timeout_ms,
-            max_turns,
-            0,
-            nil
-          )
+          live_soak_turns(soak, 0, nil)
 
         {:error, reason} ->
           live_unavailable_or_fail(provider, {:session_open_failed, reason})
@@ -553,48 +594,17 @@ defmodule Jido.Harness.IntegrationCase do
     end
   end
 
-  defp live_soak_turns(
-         provider,
-         session_id,
-         process_identity,
-         deadline,
-         interval_ms,
-         turn_timeout_ms,
-         max_turns,
-         completed_turns,
-         provider_session_id
-       ) do
+  defp live_soak_turns(soak, completed_turns, provider_session_id) do
+    %{provider: provider, session_id: session_id} = soak
     number = completed_turns + 1
     token = "harness-live-soak-#{provider}-#{number}-#{System.unique_integer([:positive])}"
 
     with {:ok, turn_id} <- Session.send_message(session_id, "Reply with exactly: #{token}"),
-         {:ok, result} <- Session.await(session_id, turn_id, turn_timeout_ms) do
-      case validate_live_soak_turn(provider, process_identity, result, token, provider_session_id) do
+         {:ok, result} <- Session.await(session_id, turn_id, soak.turn_timeout_ms) do
+      case validate_live_soak_turn(provider, soak.process_identity, result, token, provider_session_id) do
         {:ok, provider_session_id} ->
           IO.puts("Live ACP soak #{provider}: turn #{number} completed")
-
-          if live_soak_complete?(number, max_turns, deadline) do
-            live_soak_summary!(provider, session_id, number, provider_session_id)
-          else
-            remaining = max(deadline - System.monotonic_time(:millisecond), 0)
-            Process.sleep(min(interval_ms, remaining))
-
-            if System.monotonic_time(:millisecond) >= deadline do
-              live_soak_summary!(provider, session_id, number, provider_session_id)
-            else
-              live_soak_turns(
-                provider,
-                session_id,
-                process_identity,
-                deadline,
-                interval_ms,
-                turn_timeout_ms,
-                max_turns,
-                number,
-                provider_session_id
-              )
-            end
-          end
+          continue_live_soak(soak, number, provider_session_id)
 
         :unavailable ->
           nil
@@ -604,29 +614,55 @@ defmodule Jido.Harness.IntegrationCase do
     end
   end
 
+  defp continue_live_soak(soak, number, provider_session_id) do
+    if live_soak_complete?(number, soak.max_turns, soak.deadline) do
+      live_soak_summary!(soak.provider, soak.session_id, number, provider_session_id)
+    else
+      remaining = max(soak.deadline - System.monotonic_time(:millisecond), 0)
+      Process.sleep(min(soak.interval_ms, remaining))
+
+      if System.monotonic_time(:millisecond) >= soak.deadline do
+        live_soak_summary!(soak.provider, soak.session_id, number, provider_session_id)
+      else
+        live_soak_turns(soak, number, provider_session_id)
+      end
+    end
+  end
+
   defp validate_live_soak_turn(provider, process_identity, result, token, expected_session_id) do
     cond do
       result.status == :failed and not strict?() and auth_failure?(result.error) ->
         unavailable!(provider, :credentials_unavailable)
         :unavailable
 
-      result.status != :completed ->
-        failure!(provider, nil, {:live_soak_turn_status, result.status, result.error})
-
-      not is_binary(result.text) or not String.contains?(result.text, token) ->
-        failure!(provider, nil, {:live_soak_response_mismatch, result.text})
-
-      not is_binary(result.provider_session_id) ->
-        failure!(provider, nil, :live_soak_session_id_missing)
-
-      is_binary(expected_session_id) and result.provider_session_id != expected_session_id ->
-        failure!(provider, nil, :live_soak_session_id_changed)
-
-      not live_agent_running?(process_identity) ->
-        failure!(provider, nil, :live_soak_agent_process_stopped)
+      reason = live_soak_turn_failure(process_identity, result, token, expected_session_id) ->
+        failure!(provider, nil, reason)
 
       true ->
         {:ok, expected_session_id || result.provider_session_id}
+    end
+  end
+
+  defp live_soak_turn_failure(_process_identity, %{status: status} = result, _token, _expected_session_id)
+       when status != :completed,
+       do: {:live_soak_turn_status, result.status, result.error}
+
+  defp live_soak_turn_failure(process_identity, result, token, expected_session_id) do
+    cond do
+      not is_binary(result.text) or not String.contains?(result.text, token) ->
+        {:live_soak_response_mismatch, result.text}
+
+      not is_binary(result.provider_session_id) ->
+        :live_soak_session_id_missing
+
+      is_binary(expected_session_id) and result.provider_session_id != expected_session_id ->
+        :live_soak_session_id_changed
+
+      not live_agent_running?(process_identity) ->
+        :live_soak_agent_process_stopped
+
+      true ->
+        nil
     end
   end
 

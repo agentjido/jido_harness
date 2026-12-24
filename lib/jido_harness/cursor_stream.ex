@@ -16,18 +16,7 @@ defmodule Jido.Harness.CursorStream do
             {signals, next_cursor}
 
           {:ok, []} ->
-            case info_fun.() do
-              {:ok, info} ->
-                if terminal_fun.(info) do
-                  replay_after_terminal(replay_fun, current, limit)
-                else
-                  Process.sleep(poll_interval)
-                  {[], current}
-                end
-
-              {:error, _reason} ->
-                {:halt, current}
-            end
+            poll_idle(replay_fun, info_fun, terminal_fun, current, limit, poll_interval)
 
           {:error, _reason} ->
             {:halt, current}
@@ -35,6 +24,21 @@ defmodule Jido.Harness.CursorStream do
       end,
       fn _cursor -> :ok end
     )
+  end
+
+  defp poll_idle(replay_fun, info_fun, terminal_fun, current, limit, poll_interval) do
+    case info_fun.() do
+      {:ok, info} ->
+        if terminal_fun.(info) do
+          replay_after_terminal(replay_fun, current, limit)
+        else
+          Process.sleep(poll_interval)
+          {[], current}
+        end
+
+      {:error, _reason} ->
+        {:halt, current}
+    end
   end
 
   defp replay_after_terminal(replay_fun, current, limit) do

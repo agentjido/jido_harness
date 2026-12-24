@@ -56,9 +56,8 @@ defmodule Jido.Harness.Amp.OrbRequest do
   def new(attrs) when is_map(attrs) do
     with {:ok, attrs} <- normalize_keys(attrs),
          {:ok, attrs} <- normalize_visibility(attrs),
-         :ok <- validate_values(attrs),
-         {:ok, request} <- parse(attrs) do
-      {:ok, request}
+         :ok <- validate_values(attrs) do
+      parse(attrs)
     end
   end
 

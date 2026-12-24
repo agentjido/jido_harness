@@ -328,12 +328,12 @@ defmodule Jido.Harness.SessionWorker do
 
   def handle_info(:start_next, state), do: {:noreply, state}
 
-  def handle_info({:session_timeout, :idle, token}, %{session_idle_token: token, status: :idle} = state) do
+  def handle_info({:session_timeout, :idle, token}, %{timer_tokens: %{session_idle: token}, status: :idle} = state) do
     {:noreply, Lifecycle.terminate_session(state, :session_closed, %{"reason" => "idle_timeout"})}
   end
 
   def handle_info({:session_timeout, kind, token}, state) when kind in [:runtime, :turn_idle] do
-    expected = if kind == :runtime, do: state.turn_runtime_token, else: state.turn_idle_token
+    expected = if kind == :runtime, do: state.timer_tokens.turn_runtime, else: state.timer_tokens.turn_idle
 
     if token == expected and state.active do
       error = Error.new(:timeout, "turn #{kind} timeout exceeded", provider: state.provider)

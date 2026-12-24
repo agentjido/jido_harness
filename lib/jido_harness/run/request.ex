@@ -8,6 +8,7 @@ defmodule Jido.Harness.RunRequest do
   @approval_modes [:default, :prompt, :auto_edit, :auto_approve]
   @sandbox_modes [:default, :read_only, :workspace_write, :unrestricted]
   @reasoning_efforts [:low, :medium, :high, :xhigh]
+  @timeout_fields [:runtime_timeout_ms, :idle_timeout_ms, :approval_timeout_ms]
   @keys [
     :prompt,
     :provider,
@@ -129,14 +130,8 @@ defmodule Jido.Harness.RunRequest do
       Map.has_key?(attrs, :prompt) and (not is_binary(attrs.prompt) or String.trim(attrs.prompt) == "") ->
         {:error, Error.validation("prompt must be a non-empty string", details: %{field: :prompt})}
 
-      invalid_timeout?(Map.get(attrs, :runtime_timeout_ms, :infinity)) ->
-        {:error, Error.validation("runtime_timeout_ms must be :infinity or a positive integer")}
-
-      invalid_timeout?(Map.get(attrs, :idle_timeout_ms, :infinity)) ->
-        {:error, Error.validation("idle_timeout_ms must be :infinity or a positive integer")}
-
-      invalid_timeout?(Map.get(attrs, :approval_timeout_ms, :infinity)) ->
-        {:error, Error.validation("approval_timeout_ms must be :infinity or a positive integer")}
+      field = Enum.find(@timeout_fields, &invalid_timeout?(Map.get(attrs, &1, :infinity))) ->
+        {:error, Error.validation("#{field} must be :infinity or a positive integer")}
 
       invalid_max_turns?(Map.get(attrs, :max_turns)) ->
         {:error, Error.validation("max_turns must be a positive integer", details: %{field: :max_turns})}

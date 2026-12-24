@@ -46,9 +46,8 @@ defmodule Jido.Harness.StructuredOutput do
   @spec validate(t()) :: :ok | {:error, Error.t()}
   def validate(%__MODULE__{} = output) do
     with :ok <- validate_schema_id(output.schema_id),
-         :ok <- validate_output_limit(output.max_output_bytes),
-         :ok <- JSONSchema.admit(output.schema) do
-      :ok
+         :ok <- validate_output_limit(output.max_output_bytes) do
+      JSONSchema.admit(output.schema)
     end
   end
 

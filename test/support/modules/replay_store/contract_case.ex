@@ -106,6 +106,12 @@ defmodule Jido.Harness.ReplayStore.ContractCase do
         assert page.next_cursor == 3
       end
 
+      unquote(retention_tests())
+    end
+  end
+
+  defp retention_tests do
+    quote do
       test "oversized appends preserve sequence progress without exceeding retention", context do
         handle = open(context, %{max_bytes: 100})
         large = Map.put(record(5), "payload", String.duplicate("x", 1_000))

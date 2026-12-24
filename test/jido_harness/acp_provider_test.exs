@@ -168,7 +168,7 @@ defmodule Jido.Harness.ACPProviderTest do
 
     assert {:ok, _info} = await_ready(session)
 
-    assert {:error, %{"code" => -32602, "message" => "Invalid model"}} =
+    assert {:error, %{"code" => -32_602, "message" => "Invalid model"}} =
              Session.configure(session, %{model: "invalid"})
   end
 

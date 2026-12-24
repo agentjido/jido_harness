@@ -166,16 +166,14 @@ defmodule Jido.Harness.SessionManager do
 
     provider_option_names = inherited_options(acp_agent.session_provider_options, spec.provider_options)
 
-    unsupported =
-      request
-      |> Map.from_struct()
-      |> Enum.find(fn {field, value} ->
-        field not in @manager_fields and field not in normalized_options and value not in @empty_values
-      end)
+    with :ok <- validate_capabilities(request, spec, acp_agent),
+         :ok <- validate_supported_fields(request, spec, normalized_options),
+         :ok <- validate_provider_options(request.provider_options, provider_option_names, spec.provider) do
+      validate_normalized_values(request, spec, normalized_options)
+    end
+  end
 
-    provider_options = validate_provider_options(request.provider_options, provider_option_names, spec.provider)
-    normalized_values = validate_normalized_values(request, spec, normalized_options)
-
+  defp validate_capabilities(request, spec, acp_agent) do
     cond do
       not is_nil(request.provider_session_id) and not acp_agent.capabilities.load_session ->
         {:error,
@@ -193,23 +191,27 @@ defmodule Jido.Harness.SessionManager do
       not is_nil(request.mcp_config) and not acp_agent.capabilities.mcp ->
         {:error, Error.validation("ACP agent does not support MCP servers", provider: spec.provider)}
 
-      unsupported ->
-        {field, _value} = unsupported
+      true ->
+        :ok
+    end
+  end
 
+  defp validate_supported_fields(request, spec, normalized_options) do
+    request
+    |> Map.from_struct()
+    |> Enum.find(fn {field, value} ->
+      field not in @manager_fields and field not in normalized_options and value not in @empty_values
+    end)
+    |> case do
+      nil ->
+        :ok
+
+      {field, _value} ->
         {:error,
          Error.validation("provider does not support normalized session option",
            provider: spec.provider,
            details: %{field: field}
          )}
-
-      match?({:error, _}, provider_options) ->
-        provider_options
-
-      match?({:error, _}, normalized_values) ->
-        normalized_values
-
-      true ->
-        :ok
     end
   end
 

@@ -84,8 +84,8 @@ defmodule Jido.Harness.Session.Lifecycle do
       error: normalize_turn_error(state, error, payload, status)
     }
 
-    Timers.cancel(state.turn_runtime_timer)
-    Timers.cancel(state.turn_idle_timer)
+    Timers.cancel(state.timers.turn_runtime)
+    Timers.cancel(state.timers.turn_idle)
     waiters = Waiters.reply(state.waiters, active.id, {:ok, result})
 
     state = %{
@@ -93,8 +93,7 @@ defmodule Jido.Harness.Session.Lifecycle do
       | active: nil,
         status: if(continue_session?, do: :idle, else: :closing),
         pending_approvals: %{},
-        turn_runtime_timer: nil,
-        turn_idle_timer: nil,
+        timers: %{state.timers | turn_runtime: nil, turn_idle: nil},
         waiters: waiters
     }
 
@@ -193,43 +192,59 @@ defmodule Jido.Harness.Session.Lifecycle do
   def handle_approval_request(state, message) do
     request_id = message.request_id || ID.generate("request")
     message = %{message | request_id: request_id}
-    active_turn_id = state.active && state.active.id
-
-    # A native background callback can ask permission between harness turns.
-    # Forward that session-level request to the host; a concrete old turn
-    # still has no authority to ask after it ended.
-    stale =
-      message.turn_id != active_turn_id or stale_turn_message?(state, message) or
-        (is_nil(active_turn_id) and state.status not in [:idle, :awaiting_approval])
-
-    full =
-      not Map.has_key?(state.pending_approvals, request_id) and
-        map_size(state.pending_approvals) >= state.request.max_pending_approvals
+    stale = stale_approval_request?(state, message)
+    full = approval_limit_reached?(state, request_id)
 
     if stale or full do
-      _ = deny_approval(state, request_id, if(full, do: "approval limit reached", else: "stale approval request"))
-
-      SignalStore.append(
-        state,
-        Message.new!(
-          type: :provider_message,
-          request_id: request_id,
-          payload: %{
-            "kind" => if(full, do: "approval_limit_reached", else: "stale_approval_denied"),
-            "turn_id" => message.turn_id
-          }
-        )
-      )
+      reject_approval_request(state, message, full)
     else
-      case Map.get(state.pending_approvals, request_id) do
-        %{timer: timer} -> Timers.cancel(timer)
-        nil -> :ok
-      end
-
-      timer = Timers.approval(state.request.approval_timeout_ms, request_id)
-      approvals = Map.put(state.pending_approvals, request_id, %{message: message, timer: timer})
-      %{SignalStore.append(state, message) | pending_approvals: approvals, status: :awaiting_approval}
+      accept_approval_request(state, message)
     end
+  end
+
+  # A native background callback can ask permission between harness turns.
+  # Forward that session-level request to the host; a concrete old turn
+  # still has no authority to ask after it ended.
+  defp stale_approval_request?(state, message) do
+    active_turn_id = state.active && state.active.id
+
+    message.turn_id != active_turn_id or stale_turn_message?(state, message) or
+      (is_nil(active_turn_id) and state.status not in [:idle, :awaiting_approval])
+  end
+
+  defp approval_limit_reached?(state, request_id) do
+    not Map.has_key?(state.pending_approvals, request_id) and
+      map_size(state.pending_approvals) >= state.request.max_pending_approvals
+  end
+
+  defp reject_approval_request(state, message, full) do
+    request_id = message.request_id
+    _ = deny_approval(state, request_id, if(full, do: "approval limit reached", else: "stale approval request"))
+
+    SignalStore.append(
+      state,
+      Message.new!(
+        type: :provider_message,
+        request_id: request_id,
+        payload: %{
+          "kind" => if(full, do: "approval_limit_reached", else: "stale_approval_denied"),
+          "turn_id" => message.turn_id
+        }
+      )
+    )
+  end
+
+  defp accept_approval_request(state, message) do
+    request_id = message.request_id
+
+    case Map.get(state.pending_approvals, request_id) do
+      %{timer: timer} -> Timers.cancel(timer)
+      nil -> :ok
+    end
+
+    timer = Timers.approval(state.request.approval_timeout_ms, request_id)
+    approvals = Map.put(state.pending_approvals, request_id, %{message: message, timer: timer})
+    %{SignalStore.append(state, message) | pending_approvals: approvals, status: :awaiting_approval}
   end
 
   defp cancel_queued(state, reason) do
@@ -321,7 +336,7 @@ defmodule Jido.Harness.Session.Lifecycle do
   end
 
   defp trim_results(state) do
-    if map_size(state.results) > state.request.max_retained_turns or state.result_bytes > state.request.max_result_bytes do
+    if results_over_limit?(state) do
       {{:value, {id, bytes}}, order} = :queue.out(state.result_order)
 
       trim_results(%{
@@ -334,6 +349,11 @@ defmodule Jido.Harness.Session.Lifecycle do
     else
       state
     end
+  end
+
+  defp results_over_limit?(state) do
+    map_size(state.results) > state.request.max_retained_turns or
+      state.result_bytes > state.request.max_result_bytes
   end
 
   defp error_message(%Error{message: message}), do: message

@@ -113,15 +113,7 @@ defmodule Jido.Harness.ProcessWorker do
           |> Enum.filter(&(Signal.sequence(&1) > cursor))
           |> Enum.take(limit)
 
-        case signals do
-          [first | _] ->
-            if Signal.sequence(first) == cursor + 1,
-              do: {:reply, {:ok, signals}, state},
-              else: {:reply, {:gap, Signal.sequence(first)}, state}
-
-          [] ->
-            {:reply, {:gap, state.sequence + 1}, state}
-        end
+        {:reply, live_output_reply(signals, cursor, state), state}
 
       state.status in @terminal_statuses ->
         {:reply, :eof, state}
@@ -274,6 +266,14 @@ defmodule Jido.Harness.ProcessWorker do
     GenServer.reply(from, {:ok, [signal]})
     %{state | output_waiter: nil}
   end
+
+  defp live_output_reply([first | _] = signals, cursor, _state) do
+    if Signal.sequence(first) == cursor + 1,
+      do: {:ok, signals},
+      else: {:gap, Signal.sequence(first)}
+  end
+
+  defp live_output_reply([], _cursor, state), do: {:gap, state.sequence + 1}
 
   defp replay_records(state, cursor, limit) do
     {page, signal_log} = SignalLog.replay(state.signal_log, cursor, limit, 1_048_576, &record_to_signal(state.id, &1))

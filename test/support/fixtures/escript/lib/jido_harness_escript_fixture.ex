@@ -1,4 +1,11 @@
 defmodule JidoHarnessEscriptFixture do
+  @moduledoc """
+  Escript package consumer used by the escript tests.
+
+  It bootstraps the bundled native helper, starts `:jido_harness`, and checks
+  that native process execution works from inside a packaged escript.
+  """
+
   alias Jido.Harness.Adapters.Antigravity
   alias Jido.Harness.Escript
   alias Jido.Harness.SessionRequest
@@ -21,6 +28,9 @@ defmodule JidoHarnessEscriptFixture do
     end
   end
 
+  # The fixture can run with or without the optional external erlexec package.
+  defp external_exec, do: :exec
+
   def verify! do
     {:ok, applications} = :application.get_key(:jido_harness, :applications)
     false = :erlexec in applications
@@ -35,7 +45,7 @@ defmodule JidoHarnessEscriptFixture do
       true = is_pid(external) and external != manager
 
       {:ok, [stdout: ["external-native-ok\n"]]} =
-        apply(:exec, :run, [["/bin/echo", "external-native-ok"], [:sync, :stdout]])
+        external_exec().run(["/bin/echo", "external-native-ok"], [:sync, :stdout])
     else
       nil = Process.whereis(:exec)
     end

@@ -204,10 +204,18 @@ defmodule Jido.Harness.SignalLog do
   end
 
   defp valid_info?(%{oldest_sequence: oldest, latest_sequence: latest, retained_signals: count, retained_bytes: bytes})
-       when is_integer(latest) and latest >= 0 and is_integer(count) and count >= 0 and is_integer(bytes) and bytes >= 0,
-       do: (is_nil(oldest) and count == 0) or (is_integer(oldest) and oldest > 0 and oldest <= latest and count > 0)
+       when is_integer(bytes) and bytes >= 0,
+       do: valid_window?(oldest, latest, count)
 
   defp valid_info?(_info), do: false
+
+  defp valid_window?(nil, latest, 0) when is_integer(latest) and latest >= 0, do: true
+
+  defp valid_window?(oldest, latest, count)
+       when is_integer(oldest) and is_integer(latest) and is_integer(count) and count > 0,
+       do: oldest > 0 and oldest <= latest
+
+  defp valid_window?(_oldest, _latest, _count), do: false
 
   @doc "Returns the optional file directory."
   @spec dir(t()) :: String.t() | nil
