@@ -196,7 +196,7 @@ request. It does not lose an Amp thread that the service already accepted.
 
 ## Run the req_llm pull request example
 
-The repository includes [standalone example scripts](https://github.com/agentjido/jido_harness/tree/release/v3/examples/amp_orbs)
+The repository includes [standalone example scripts](https://github.com/agentjido/jido_harness/tree/main/examples/amp_orbs)
 for `agentjido/req_llm`. They validate a pull request with the GitHub CLI, start
 an Orb through `Jido.Harness.Amp`, send follow-up messages, export the thread,
 and archive it.

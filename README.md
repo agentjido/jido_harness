@@ -23,7 +23,7 @@ Add the dependency to your application's `mix.exs`:
 ```elixir
 def deps do
   [
-    {:jido_harness, github: "agentjido/jido_harness", branch: "release/v3"}
+    {:jido_harness, github: "agentjido/jido_harness", branch: "main"}
   ]
 end
 ```
