@@ -41,6 +41,12 @@ defmodule Jido.Harness.APITest do
     assert result.provider == :test
   end
 
+  test "an await timeout returns without cancelling the run" do
+    assert {:error, :timeout} = Jido.Harness.run(:test, "slow", await_timeout: 10)
+    assert [%{state: :running} = info] = Run.list(providers: [:test])
+    assert {:ok, %{status: :completed}} = Run.await(info.run_id, 5_000)
+  end
+
   test "installation includes a required ACP adapter" do
     assert {:ok,
             %{

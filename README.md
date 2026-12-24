@@ -43,11 +43,17 @@ from an Elixir shell started with `iex -S mix`:
 Jido.Harness.install(:codex, dry_run: true)
 ```
 
+The preview lists each command. Call `Jido.Harness.install(:codex)` without
+`dry_run` to run them.
+
 Check provider readiness without sending a prompt:
 
 ```console
 mix jido_harness.check --providers codex --strict
 ```
+
+From application code, `Jido.Harness.status(:codex)` returns the same readiness
+as a `Jido.Harness.ProviderStatus`.
 
 Follow [Getting started](guides/getting_started.md) for installation,
 authentication, and application configuration.
@@ -86,8 +92,8 @@ results. See [Choose an API](guides/overview.md#choose-an-api).
 
 ## Providers
 
-Built-in adapters cover Amp, Claude Code, Codex, Cursor CLI, Gemini CLI, Grok,
-Kimi Code, OpenCode, Pi, and Z.AI. Options and capabilities differ between
+Built-in adapters cover Amp, Antigravity CLI (experimental), Claude Code, Codex,
+Cursor CLI, Gemini CLI, Grok, Kimi Code, OpenCode, Pi, and Z.AI. Options and capabilities differ between
 providers. Unsupported options return an error.
 
 The [provider guide](guides/providers.md) lists entry points, installation

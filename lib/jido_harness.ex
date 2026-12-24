@@ -5,8 +5,8 @@ defmodule Jido.Harness do
   Jido.Harness runs coding-agent CLIs through one ACP interface and translates
   ACP activity into validated Elixir requests, ordered native Signals, terminal
   results, readiness information, capabilities, and errors. Built-in adapters
-  cover Amp, Claude Code, Codex, Cursor CLI, Gemini CLI, Grok, Kimi Code,
-  OpenCode, Pi, and Z.AI.
+  cover Amp, Antigravity CLI (experimental), Claude Code, Codex, Cursor CLI,
+  Gemini CLI, Grok, Kimi Code, OpenCode, Pi, and Z.AI.
 
   `run/3` is the simplest entry point. It starts one supervised finite run,
   waits for completion, and returns a `Jido.Harness.RunResult`.
@@ -14,7 +14,8 @@ defmodule Jido.Harness do
       {:ok, %Jido.Harness.RunResult{status: :completed} = result} =
         Jido.Harness.run(:codex, "Reply with exactly: ready",
           cwd: File.cwd!(),
-          await_timeout: 300_000
+          runtime_timeout_ms: 300_000,
+          await_timeout: 320_000
         )
 
   Use the lifecycle modules for explicit resource control:
@@ -105,7 +106,16 @@ defmodule Jido.Harness do
     end
   end
 
-  @doc "Performs or previews the provider CLI and required ACP adapter installation recipes."
+  @doc """
+  Performs or previews the provider CLI and required ACP adapter installation recipes.
+
+  Pass `dry_run: true` to return the recipe without running it. For a provider
+  with a native ACP mode, the result is the CLI recipe result, such as
+  `%{provider: :cursor, status: :dry_run, recipe: recipe}`. For a provider that
+  needs a separate ACP adapter, the result wraps both steps as
+  `%{provider: provider, status: status, components: %{cli: cli, acp: acp}}`,
+  where `status` comes from the ACP step.
+  """
   @spec install(provider(), keyword()) :: result(term())
   def install(provider, options \\ []) do
     with {:ok, adapter} <- Registry.lookup(provider),
