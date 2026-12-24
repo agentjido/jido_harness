@@ -41,7 +41,7 @@ defmodule Jido.Harness.TurnRequestTest do
     assert {:error, %Error{message: "invalid turn request"}} =
              TurnRequest.new(prompt: "hi", provider_options: %{1 => true})
 
-    assert {:error, %Error{message: "invalid turn request"}} = TurnRequest.new(prompt: "hi", reasoning_effort: :max)
+    assert {:error, %Error{message: "invalid turn request"}} = TurnRequest.new(prompt: "hi", reasoning_effort: :maximum)
   end
 
   test "requires either a non-empty prompt or content blocks, not both" do

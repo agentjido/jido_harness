@@ -3,7 +3,7 @@ defmodule Jido.Harness.TurnRequest do
 
   alias Jido.Harness.Error
 
-  @reasoning_efforts [:low, :medium, :high, :xhigh]
+  @reasoning_efforts [:off, :auto, :low, :medium, :high, :xhigh, :max]
   @keys [:prompt, :content, :attachments, :reasoning_effort, :output_schema, :metadata, :provider_options]
 
   @schema Zoi.struct(

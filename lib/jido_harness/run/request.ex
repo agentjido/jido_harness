@@ -7,7 +7,7 @@ defmodule Jido.Harness.RunRequest do
 
   @approval_modes [:default, :prompt, :auto_edit, :auto_approve]
   @sandbox_modes [:default, :read_only, :workspace_write, :unrestricted]
-  @reasoning_efforts [:low, :medium, :high, :xhigh]
+  @reasoning_efforts [:off, :auto, :low, :medium, :high, :xhigh, :max]
   @timeout_fields [:runtime_timeout_ms, :idle_timeout_ms, :approval_timeout_ms]
   @keys [
     :prompt,

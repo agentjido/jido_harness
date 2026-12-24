@@ -13,7 +13,7 @@ defmodule Jido.Harness.ACPProviderTest do
     original = Application.get_env(:jido_harness, :provider_config, %{})
 
     provider_config =
-      [:amp, :antigravity, :claude, :codex, :cursor, :gemini, :grok, :zai, :opencode]
+      [:amp, :antigravity, :claude, :codex, :cursor, :gemini, :grok, :zai, :omp, :opencode]
       |> Map.new(&{&1, %{acp_path: acp_fixture}})
 
     Application.put_env(:jido_harness, :provider_config, Map.merge(original, provider_config))
@@ -30,6 +30,65 @@ defmodule Jido.Harness.ACPProviderTest do
   test "attachment file URIs preserve the Windows drive colon and encode the file name" do
     assert ACPTransport.file_uri("c:/work/notes#1.txt") == "file:///c:/work/notes%231.txt"
     assert ACPTransport.file_uri("/tmp/a b/x?.txt") == "file:///tmp/a%20b/x%3F.txt"
+  end
+
+  test "OMP preserves attachment URIs as link names while other agents keep basenames" do
+    cwd = Path.join(System.tmp_dir!(), "harness-attachment-links-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf!(cwd) end)
+    paths = ["a/notes#1.txt", "b/notes#1.txt"]
+    cwd_uri = cwd |> Path.expand() |> ACPTransport.file_uri()
+
+    for path <- paths do
+      file = Path.join(cwd, path)
+      File.mkdir_p!(Path.dirname(file))
+      File.touch!(file)
+    end
+
+    for provider <- [:omp, :opencode] do
+      assert {:ok, result} = Jido.Harness.run(provider, "echo-attachment-links", cwd: cwd, attachments: paths)
+
+      assert Jason.decode!(result.text) ==
+               Enum.map(["a", "b"], fn dir ->
+                 uri = cwd_uri <> "/#{dir}/notes%231.txt"
+
+                 %{
+                   "type" => "resource_link",
+                   "uri" => uri,
+                   "name" => if(provider == :omp, do: uri, else: "notes#1.txt")
+                 }
+               end)
+    end
+  end
+
+  test "omp maps initial and runtime thinking controls and resumes sessions" do
+    log = Path.join(System.tmp_dir!(), "harness-omp-#{System.unique_integer([:positive])}.jsonl")
+    on_exit(fn -> File.rm(log) end)
+    env = %{"HARNESS_FIXTURE_CONFIGURATION_LOG" => log, "HARNESS_FIXTURE_OMP_CONFIGURATION" => "1"}
+
+    assert {:ok, result} =
+             Jido.Harness.run(:omp, "fixture",
+               model: "initial",
+               reasoning_effort: :off,
+               env: env,
+               await_timeout: 5_000
+             )
+
+    assert result.status == :completed
+
+    assert {:ok, resumed} =
+             Jido.Harness.run(:omp, "fixture", provider_session_id: result.provider_session_id, await_timeout: 5_000)
+
+    assert resumed.provider_session_id == result.provider_session_id
+    assert {:ok, session} = Session.start(:omp, %{env: env})
+    assert {:ok, _info} = await_ready(session)
+    assert :ok = Session.configure(session, %{reasoning_effort: :max})
+    assert :ok = Session.configure(session, %{reasoning_effort: :auto})
+    assert {:ok, turn} = Session.send_message(session, "fixture")
+    assert {:ok, %{status: :completed}} = Session.await(session, turn, 5_000)
+
+    calls = log |> File.read!() |> String.split("\n", trim: true) |> Enum.map(&Jason.decode!/1)
+    assert Enum.map(calls, & &1["params"]["configId"]) == ["model", "thinking", "thinking", "thinking"]
+    assert Enum.map(calls, & &1["params"]["value"]) == ["initial", "off", "max", "auto"]
   end
 
   test "OpenCode resumes finite runs through ACP session loading" do

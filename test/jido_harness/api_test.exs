@@ -118,13 +118,59 @@ defmodule Jido.Harness.APITest do
                   recipe: %{
                     source: "https://cursor.com/install",
                     steps: [
-                      %{executable: "curl", argv: ["-fsS", "https://cursor.com/install", "-o", "<temporary-file>"]},
+                      %{
+                        executable: "curl",
+                        argv: [
+                          "--fail",
+                          "--silent",
+                          "--show-error",
+                          "--location",
+                          "--proto-redir",
+                          "=https",
+                          "https://cursor.com/install",
+                          "--output",
+                          "<temporary-file>"
+                        ]
+                      },
                       %{executable: "bash", argv: ["<temporary-file>"]}
                     ]
                   }
                 }
               }
             }} = Jido.Harness.install(:cursor, dry_run: true)
+  end
+
+  test "omp installation previews the published shell installer without running it" do
+    assert {:ok,
+            %{
+              provider: :omp,
+              status: :dry_run,
+              components: %{
+                acp: nil,
+                cli: %{
+                  recipe: %{
+                    source: "https://omp.sh/install",
+                    steps: [
+                      %{
+                        executable: "curl",
+                        argv: [
+                          "--fail",
+                          "--silent",
+                          "--show-error",
+                          "--location",
+                          "--proto-redir",
+                          "=https",
+                          "https://omp.sh/install",
+                          "--output",
+                          "<temporary-file>"
+                        ]
+                      },
+                      %{executable: "bash", argv: ["<temporary-file>"]}
+                    ]
+                  }
+                }
+              }
+            }} = Jido.Harness.install(:omp, dry_run: true)
   end
 
   describe "configured adapters" do

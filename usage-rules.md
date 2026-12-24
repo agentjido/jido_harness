@@ -4,7 +4,7 @@
 
 - Use `jido_harness` as the normalization and lifecycle runtime for Amp,
   Antigravity CLI, Claude Code, Codex, Cursor CLI, Gemini CLI, Grok, Kimi Code,
-  OpenCode, Pi, and Z.AI.
+  Oh My Pi, OpenCode, Pi, and Z.AI.
 - Treat `jido_shell` as unrelated.
 - Take `Jido.Signal` from the `jido` 3 package; do not add `jido_signal`.
 - Do not add provider SDK, Sprite, Splode, or generic subprocess-wrapper
