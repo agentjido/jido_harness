@@ -4,6 +4,7 @@ defmodule Jido.Harness.ProcessManager do
   alias Jido.Harness.{Await, CursorStream, ID, ProcessInfo, ProcessSpec, ProcessWorker}
   alias Jido.Harness.Error
   alias Jido.Harness.ReplayStore
+  alias Jido.Harness.Signal
   alias Jido.Harness.Validation
 
   @max_replay_limit 10_000
@@ -53,7 +54,7 @@ defmodule Jido.Harness.ProcessManager do
     |> Enum.filter(fn info -> is_nil(states) or info.state in states end)
   end
 
-  @doc "Returns up to `limit` retained events after the supplied cursor."
+  @doc "Returns up to `limit` retained Signals after the supplied cursor."
   def replay_process(id, options \\ []) do
     with {:ok, options} <- Validation.keyword_options(options),
          cursor = Keyword.get(options, :cursor, 0),
@@ -70,7 +71,7 @@ defmodule Jido.Harness.ProcessManager do
     end
   end
 
-  @doc "Returns a pull-based process event stream starting at an optional cursor."
+  @doc "Returns a pull-based process Signal stream starting at an optional cursor."
   def stream_process(id, options \\ []) do
     with {:ok, options} <- Validation.keyword_options(options),
          {:ok, _info} <- info_process(id) do
@@ -101,20 +102,21 @@ defmodule Jido.Harness.ProcessManager do
 
   defp live_batch(id, cursor) do
     case call(id, {:live_output, cursor, 100}) do
-      {:ok, events} ->
-        {events, List.last(events).sequence}
+      {:ok, signals} ->
+        {signals, signals |> List.last() |> Signal.sequence()}
 
       :eof ->
         {:halt, :done}
 
       {:gap, available_from} ->
-        gap = %Jido.Harness.ProcessEvent{
-          process_id: id,
-          sequence: max(1, available_from - 1),
-          timestamp: DateTime.utc_now() |> DateTime.to_iso8601(),
-          type: :replay_gap,
-          data: %{"available_from" => available_from}
-        }
+        sequence = max(1, available_from - 1)
+
+        gap =
+          Signal.replay_gap(:process, id, %{
+            from: sequence,
+            to: sequence,
+            reason: :unavailable
+          })
 
         {[gap], :done}
 
@@ -125,15 +127,20 @@ defmodule Jido.Harness.ProcessManager do
 
   @doc "Waits for termination without cancelling the process when the wait times out."
   def await_process(id, timeout \\ :infinity) do
-    with :ok <- Validation.await_timeout(timeout),
-         {:ok, info} <- info_process(id) do
-      cond do
-        ProcessInfo.terminal?(info) -> {:ok, info}
-        timeout == 0 -> {:error, :timeout}
-        true -> Await.call(Jido.Harness.ProcessRegistry, id, &{:await, &1}, timeout)
-      end
+    with :ok <- Validation.await_timeout(timeout) do
+      id |> info_process() |> await_info(id, timeout)
     end
   end
+
+  defp await_info({:ok, info}, id, timeout) do
+    cond do
+      ProcessInfo.terminal?(info) -> {:ok, info}
+      timeout == 0 -> {:error, :timeout}
+      true -> Await.call(Jido.Harness.ProcessRegistry, id, &{:await, &1}, timeout)
+    end
+  end
+
+  defp await_info(error, _id, _timeout), do: error
 
   @doc "Writes binary data to the process's standard input."
   def send_input(id, data) when is_binary(data), do: call(id, {:input, data})

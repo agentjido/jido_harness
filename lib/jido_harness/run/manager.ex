@@ -2,7 +2,6 @@ defmodule Jido.Harness.RunManager do
   @moduledoc false
 
   alias Jido.Harness.{Await, CursorStream, Error, ID, Registry, RunInfo, RunWorker}
-  alias Jido.Harness.Error
   alias Jido.Harness.ReplayStore
   alias Jido.Harness.Run.ACP
   alias Jido.Harness.Session.RequestValidator
@@ -72,7 +71,7 @@ defmodule Jido.Harness.RunManager do
     end)
   end
 
-  @doc "Validates the cursor and limit before requesting retained run events."
+  @doc "Validates the cursor and limit before requesting retained run Signals."
   def replay(id, options \\ []) do
     with {:ok, options} <- Validation.keyword_options(options),
          cursor = Keyword.get(options, :cursor, 0),

@@ -11,6 +11,10 @@ GUI applications, releases, containers, and service managers often receive a
 different `PATH` from an interactive shell. A CLI that works in a terminal may
 therefore be unavailable to the release.
 
+Amp Orb control also resolves the Amp CLI from this environment. It uses
+`AMP_API_KEY` and optional `JIDO_HARNESS_AMP_*` defaults. See
+[Control Amp Orbs](amp_orbs.md#configure-a-stateless-host).
+
 Check from the same runtime context that will run the application:
 
 ```elixir
@@ -84,7 +88,7 @@ Jido.Harness.Process.list(states: [:starting, :running, :stopping])
 ```
 
 Each info struct exposes the current output cursor and redacted terminal state.
-Avoid polling at very high frequency; event streams are the appropriate path
+Avoid polling at very high frequency; Signal streams are the appropriate path
 for output consumption.
 
 ## Telemetry
@@ -119,7 +123,7 @@ job record and treat a restarted harness execution as a new resource.
 ## ACP process failures
 
 A failed ACP run or turn can include `error.details.process`. It contains the
-process ID, terminal state, exit details, a stderr tail, and lifecycle events.
+process ID, terminal state, exit details, a stderr tail, and lifecycle Signals.
 The stderr tail is limited to 4 KiB. `stderr_truncated` identifies a truncated
 tail. Environment secrets are redacted before these diagnostics leave the
 transport. Startup failures return the same diagnostics, including failures

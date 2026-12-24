@@ -166,17 +166,18 @@ defmodule Jido.Harness.Session.RequestValidator do
   end
 
   defp unsupported_turn_option(request, supported) do
-    Enum.find([:reasoning_effort, :output_schema, :attachments, :content], fn key ->
-      key not in supported and supplied?(request, key)
+    Enum.find([:reasoning_effort, :output_schema, :attachments, :content], fn option ->
+      option not in supported and turn_option_used?(request, option)
     end)
   end
 
-  defp supplied?(request, :attachments), do: request.attachments != []
-  defp supplied?(request, :content), do: multimodal_content?(request)
-  defp supplied?(request, key), do: not is_nil(Map.fetch!(request, key))
+  defp turn_option_used?(request, :reasoning_effort), do: not is_nil(request.reasoning_effort)
+  defp turn_option_used?(request, :output_schema), do: not is_nil(request.output_schema)
+  defp turn_option_used?(request, :attachments), do: request.attachments != []
+  defp turn_option_used?(request, :content), do: multimodal_content?(request)
 
   defp multimodal_content?(request) do
-    Enum.any?(request.content, fn block -> Map.get(block, :type) not in [:text, "text"] end)
+    not Enum.all?(request.content, &TurnRequest.text_block?/1)
   end
 
   defp invalid_attachment(state, request) do
@@ -192,18 +193,23 @@ defmodule Jido.Harness.Session.RequestValidator do
     normalized_values = state.adapter.spec().normalized_values
 
     Enum.reduce_while(changes, :ok, fn {field, value}, :ok ->
-      allowed = Map.get(normalized_values, field)
-
-      if is_nil(allowed) or value in allowed do
-        {:cont, :ok}
-      else
-        {:halt,
-         {:error,
-          Error.validation("unsupported value for session configuration",
-            provider: state.provider,
-            details: %{field: field, value: value, allowed: allowed}
-          )}}
+      case Map.get(normalized_values, field) do
+        nil -> {:cont, :ok}
+        allowed -> validate_configured_value(state, field, value, allowed)
       end
     end)
+  end
+
+  defp validate_configured_value(state, field, value, allowed) do
+    if value in allowed do
+      {:cont, :ok}
+    else
+      {:halt,
+       {:error,
+        Error.validation("unsupported value for session configuration",
+          provider: state.provider,
+          details: %{field: field, value: value, allowed: allowed}
+        )}}
+    end
   end
 end

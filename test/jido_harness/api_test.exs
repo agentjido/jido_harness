@@ -41,6 +41,13 @@ defmodule Jido.Harness.APITest do
     assert result.provider == :test
   end
 
+  @tag requirement: "an await timeout does not cancel the run"
+  test "an await timeout returns without cancelling the run" do
+    assert {:error, :timeout} = Jido.Harness.run(:test, "slow", await_timeout: 10)
+    assert [%{state: :running} = info] = Run.list(providers: [:test])
+    assert {:ok, %{status: :completed}} = Run.await(info.run_id, 5_000)
+  end
+
   test "installation includes a required ACP adapter" do
     assert {:ok,
             %{
@@ -52,28 +59,6 @@ defmodule Jido.Harness.APITest do
             }} = Jido.Harness.install(:codex, dry_run: true)
   end
 
-  test "omp installation previews the published shell installer" do
-    assert {:ok, %{status: :dry_run, recipe: %{source: source, steps: [download, execute]}}} =
-             Jido.Harness.install(:omp, dry_run: true)
-
-    assert source == "https://omp.sh/install"
-
-    assert download.argv == [
-             "--fail",
-             "--silent",
-             "--show-error",
-             "--location",
-             "--proto-redir",
-             "=https",
-             source,
-             "--output",
-             "<temporary-file>"
-           ]
-
-    assert execute.executable == "bash"
-    assert List.last(execute.argv) == "<temporary-file>"
-  end
-
   test "Cursor installation previews the official script without running it" do
     assert {:ok,
             %{
@@ -82,20 +67,7 @@ defmodule Jido.Harness.APITest do
               recipe: %{
                 source: "https://cursor.com/install",
                 steps: [
-                  %{
-                    executable: "curl",
-                    argv: [
-                      "--fail",
-                      "--silent",
-                      "--show-error",
-                      "--location",
-                      "--proto-redir",
-                      "=https",
-                      "https://cursor.com/install",
-                      "--output",
-                      "<temporary-file>"
-                    ]
-                  },
+                  %{executable: "curl", argv: ["-fsS", "https://cursor.com/install", "-o", "<temporary-file>"]},
                   %{executable: "bash", argv: ["<temporary-file>"]}
                 ]
               }

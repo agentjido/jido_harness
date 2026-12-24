@@ -3,6 +3,11 @@
 Jido.Harness reads application configuration under the `:jido_harness` key.
 Request values override configured defaults.
 
+Remote Amp Orb control reads `AMP_API_KEY`, `AMP_CLI_PATH`, `AMP_URL`, and
+`JIDO_HARNESS_AMP_*` values directly from the process environment. See
+[Control Amp Orbs](../amp_orbs.md#configure-a-stateless-host). These values do
+not configure the separate Amp ACP provider.
+
 Set these values in the host application's configuration. The Harness
 repository's `config/config.exs` only configures local logging and repository
 tools. Mix does not load a dependency's configuration files into the host
@@ -27,7 +32,7 @@ config :jido_harness,
   }
 ```
 
-The map merges over the built-ins. A matching key explicitly overrides a
+The map merges over the eleven built-ins. A matching key explicitly overrides a
 built-in adapter. Each value must implement the v3 `Jido.Harness.Adapter`
 contract.
 
@@ -116,8 +121,8 @@ Session requests also have queue, result, and approval limits. See
 
 The default is `{Jido.Harness.ReplayStore.File, %{}}`. Set a module and options
 map to select another adapter. File options are `journal_dir`, `segment_bytes`,
-`disk_limit_bytes`, and `max_events` (default 1,000,000). Memory and ETS options
-are `max_bytes` (default 1 MiB) and `max_events` (default 10,000).
+`disk_limit_bytes`, and `max_signals` (default 1,000,000). Memory and ETS options
+are `max_bytes` (default 1 MiB) and `max_signals` (default 10,000).
 
 Adapters are validated before execution. Legacy process-manager file options
 remain supported. See [Replay stores](../replay_stores.md) for precedence,

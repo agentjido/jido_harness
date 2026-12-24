@@ -10,7 +10,7 @@ defmodule Jido.Harness.Session.State do
     :context,
     :started_at,
     :buffer,
-    :event_log
+    :signal_log
   ]
 
   defstruct [
@@ -22,19 +22,17 @@ defmodule Jido.Harness.Session.State do
     :context,
     :started_at,
     :buffer,
-    :event_log,
+    :signal_log,
     :handle,
     :handle_monitor,
-    :owner_monitor,
     :finished_at,
     :provider_session_id,
-    :terminal_event,
+    :terminal_signal,
     :active,
     :error,
-    :session_idle_timer,
-    :turn_runtime_timer,
-    :turn_idle_timer,
     :secrets,
+    timers: %{session_idle: nil, turn_runtime: nil, turn_idle: nil},
+    timer_tokens: %{session_idle: nil, turn_runtime: nil, turn_idle: nil},
     status: :starting,
     sequence: 0,
     queue: {[], []},

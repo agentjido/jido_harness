@@ -56,6 +56,43 @@ defmodule Mix.Tasks.JidoHarness.ChatTest do
     end
   end
 
+  test "argument parsing requires a provider, rejects unknown switches, and joins prompt words" do
+    assert_raise Mix.Error, ~r/usage: mix jido_harness.chat PROVIDER/, fn -> Chat.parse_args([]) end
+    assert_raise Mix.Error, ~r/usage: mix jido_harness.chat PROVIDER/, fn -> Chat.parse_args(["--json"]) end
+
+    assert_raise Mix.Error, ~r/invalid chat options: \[\{"--model", nil\}\]/, fn ->
+      Chat.parse_args(["test", "--model", "x"])
+    end
+
+    assert {options, "codex", "say two words"} = Chat.parse_args(["codex", "say", "two", "words", "--json"])
+    assert options[:json] == true
+    assert options[:timeout] == 300
+  end
+
+  test "JSON output carries the run identity and text of a completed chat" do
+    assert :ok = Mix.Task.run("jido_harness.chat", ["test", "hello", "--timeout", "5", "--json"])
+
+    assert %{"ok" => true, "provider" => "test", "status" => "completed", "text" => "fixture-ok", "error" => nil} =
+             outcome = shell_output() |> Jason.decode!()
+
+    assert "run_" <> _rest = outcome["run_id"]
+  end
+
+  test "a request the run layer rejects is reported without a run and fails the task" do
+    assert_raise Mix.Error, ~r/chat failed: test/, fn ->
+      Mix.Task.run("jido_harness.chat", ["test", "", "--timeout", "5", "--json"])
+    end
+
+    assert %{
+             "ok" => false,
+             "provider" => "test",
+             "run_id" => nil,
+             "status" => "failed",
+             "text" => "",
+             "error" => "prompt must be a non-empty string"
+           } = shell_output() |> Jason.decode!()
+  end
+
   defp shell_output do
     receive_shell([])
     |> Enum.reverse()

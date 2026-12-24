@@ -1,7 +1,7 @@
 defmodule Jido.Harness.Adapters.Helpers do
   @moduledoc false
 
-  alias Jido.Harness.{Capabilities, Error, ProcessInfo, ProcessManager, ProviderStatus}
+  alias Jido.Harness.{Capabilities, Error, ProcessInfo, ProcessManager, ProviderStatus, Signal}
   alias Jido.Harness.ProcessSpec
 
   @maximum_timeout_ms 2_147_483_647
@@ -99,20 +99,7 @@ defmodule Jido.Harness.Adapters.Helpers do
     recipe = %{
       source: url,
       steps: [
-        %{
-          executable: "curl",
-          argv: [
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--proto-redir",
-            "=https",
-            url,
-            "--output",
-            "<temporary-file>"
-          ]
-        },
+        %{executable: "curl", argv: ["-fsS", url, "-o", "<temporary-file>"]},
         %{executable: "bash", argv: ["<temporary-file>"]}
       ]
     }
@@ -133,33 +120,7 @@ defmodule Jido.Harness.Adapters.Helpers do
 
     case File.mkdir(directory) do
       :ok ->
-        try do
-          with {:ok, download_output} <-
-                 run_install_process(
-                   provider,
-                   %{
-                     executable: "curl",
-                     argv: [
-                       "--fail",
-                       "--silent",
-                       "--show-error",
-                       "--location",
-                       "--proto-redir",
-                       "=https",
-                       url,
-                       "--output",
-                       script
-                     ]
-                   },
-                   timeout
-                 ),
-               {:ok, install_output} <-
-                 run_install_process(provider, %{executable: "bash", argv: [script]}, timeout) do
-            {:ok, %{provider: provider, status: :installed, output: download_output <> install_output}}
-          end
-        after
-          File.rm_rf(directory)
-        end
+        download_and_install(provider, url, directory, script, timeout)
 
       {:error, reason} ->
         {:error,
@@ -170,16 +131,27 @@ defmodule Jido.Harness.Adapters.Helpers do
     end
   end
 
+  defp download_and_install(provider, url, directory, script, timeout) do
+    with {:ok, download_output} <-
+           run_install_process(provider, %{executable: "curl", argv: ["-fsS", url, "-o", script]}, timeout),
+         {:ok, install_output} <-
+           run_install_process(provider, %{executable: "bash", argv: [script]}, timeout) do
+      {:ok, %{provider: provider, status: :installed, output: download_output <> install_output}}
+    end
+  after
+    File.rm_rf(directory)
+  end
+
   defp run_install_process(provider, spec, timeout) do
     case ProcessManager.start_process(spec) do
       {:ok, id} ->
         try do
           with {:ok, info} <- ProcessManager.await_process(id, timeout),
-               {:ok, events} <- ProcessManager.replay_process(id, cursor: 0, limit: 10_000) do
+               {:ok, signals} <- ProcessManager.replay_process(id, cursor: 0, limit: 10_000) do
             output =
-              events
-              |> Enum.filter(&(&1.type in [:stdout, :stderr]))
-              |> Enum.map_join("", &to_string(&1.data))
+              signals
+              |> Enum.filter(&(Signal.kind(&1) in [:process_stdout, :process_stderr]))
+              |> Enum.map_join("", &(get_in(&1.data, ["payload", "data"]) |> to_string()))
 
             install_process_result(provider, info, output)
           end
@@ -226,8 +198,12 @@ defmodule Jido.Harness.Adapters.Helpers do
 
     with {:ok, id} <- ProcessManager.start_process(spec),
          {:ok, info} <- ProcessManager.await_process(id, 20_000),
-         {:ok, events} <- ProcessManager.replay_process(id, cursor: 0, limit: 1_000) do
-      output = events |> Enum.filter(&(&1.type in [:stdout, :stderr])) |> Enum.map_join("", &to_string(&1.data))
+         {:ok, signals} <- ProcessManager.replay_process(id, cursor: 0, limit: 1_000) do
+      output =
+        signals
+        |> Enum.filter(&(Signal.kind(&1) in [:process_stdout, :process_stderr]))
+        |> Enum.map_join("", &(get_in(&1.data, ["payload", "data"]) |> to_string()))
+
       _ = ProcessManager.prune_process(id)
       if info.state == :exited, do: {:ok, output}, else: {:error, info.error || {:exit_status, info.exit_status}}
     end

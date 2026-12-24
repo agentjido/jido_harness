@@ -3,8 +3,8 @@
 ## Scope
 
 - Use `jido_harness` as the normalization and lifecycle runtime for Amp,
-  Claude Code, Codex, Cursor CLI, Gemini CLI, Grok, Kimi Code, Oh My Pi, OpenCode, Pi,
-  and Z.AI.
+  Antigravity CLI, Claude Code, Codex, Cursor CLI, Gemini CLI, Grok, Kimi Code,
+  OpenCode, Pi, and Z.AI.
 - Treat `jido_shell` as unrelated.
 - Do not add provider SDK, Jido, Sprite, Splode, or generic subprocess-wrapper
   dependencies without changing the documented package boundary explicitly.
@@ -16,6 +16,8 @@
 - Use `Jido.Harness.Session` for harness-owned multi-turn conversations.
 - Use `Jido.Harness.Process` for direct structured executable-plus-argv
   processes.
+- Use `Jido.Harness.Amp` to start and manage remote Amp Orb threads. Keep the
+  `AMP_API_KEY` in the host environment.
 - In a Mix escript, call `Jido.Harness.Escript.bootstrap_native/1` before
   starting `:jido_harness`.
 - Keep `run_id`, `session_id`, `turn_id`, and `process_id` distinct from a
@@ -23,11 +25,11 @@
 
 ## Preserve normalization
 
-- Accept and return Jido.Harness request, result, event, status, capability, and
-  error types at the public boundary.
-- Map provider records to canonical events only when semantics are preserved.
-- Use `:provider_event` and `Event.raw` for output without a lossless canonical
-  mapping.
+- Accept and return Jido.Harness request, result, Signal, status, capability,
+  and error types at the public boundary.
+- Map provider records to canonical Signals only when semantics are preserved.
+- Use `:provider_message` Signals with a normalized payload for output without a
+  lossless canonical mapping. Raw ACP envelopes are private and never stored.
 - Keep provider-specific input under `provider_options`.
 - Reject unsupported and unknown options; never silently ignore them.
 - Do not fabricate unavailable usage, file changes, approvals, steering, or
@@ -59,7 +61,9 @@
 - Keep provider integration tests opt-in.
 - Use deterministic fake CLIs for mapper, lifecycle, timeout, replay, and
   cleanup tests.
-- Run `mix jido_harness.check --strict` for non-billable readiness.
+- Run `mix jido_harness.check --providers NAME --strict` for non-billable
+  readiness. Without `--providers`, `--strict` requires every registered
+  provider to be ready.
 - Use `mix jido_harness.chat PROVIDER` for one explicit live smoke request.
 - Run affected live profiles before release; they may consume provider usage.
 - Run `mix quality`, `mix test`, `mix docs`, and `mix hex.build` before release.

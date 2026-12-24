@@ -6,7 +6,7 @@ defmodule Jido.Harness.PortProcessDriverTest do
 
   import Jido.Harness.TestHelpers
 
-  alias Jido.Harness.ProcessDriver
+  alias Jido.Harness.{ProcessDriver, Signal, SignalFactory}
   alias Jido.Harness.ProcessDriver.Port, as: PortDriver
   alias Jido.Harness.ProcessSpec
 
@@ -166,6 +166,54 @@ defmodule Jido.Harness.PortProcessDriverTest do
     assert {_kill, ["-s", "TERM", "42"]} = PortDriver.kill_command({:unix, :linux}, 42, :sigterm)
   end
 
+  test "signals go nowhere for an ended process and report failures otherwise" do
+    assert :ok = PortDriver.signal(0, :sigterm)
+    assert {:error, {:signal_failed, :sigint, :no_os_pid}} = PortDriver.signal(self(), :sigint)
+
+    unless windows?() do
+      assert {:error, {:signal_failed, 15, status, _output}} = PortDriver.signal(2_000_000_000, 15)
+      assert status != 0
+    end
+  end
+
+  test "input is refused once there is no driver process" do
+    assert {:error, :not_running} = PortDriver.send_input(nil, "data")
+  end
+
+  test "a working directory that is gone is refused before the port opens" do
+    {:ok, spec} = ProcessSpec.new(%{executable: interpreter()})
+    gone = Path.join(System.tmp_dir!(), "jido-harness-port-gone-#{System.unique_integer([:positive])}")
+
+    assert {:error, %Jido.Harness.Error{category: :validation, details: %{cwd: ^gone}}} =
+             PortDriver.start(%{spec | cwd: gone}, self())
+  end
+
+  test "a port the runtime refuses to open is a start error" do
+    {:ok, spec} = ProcessSpec.new(%{executable: interpreter(), env: %{"NAME=WITH=EQUALS" => "x"}})
+
+    assert {:error, %ArgumentError{}} = PortDriver.start(spec, self())
+  end
+
+  test "replacement mode leaves only the given environment" do
+    if windows?(), do: :ok, else: assert_replacement_environment()
+  end
+
+  defp assert_replacement_environment do
+    System.put_env("HARNESS_AMBIENT", "ambient")
+    on_exit(fn -> System.delete_env("HARNESS_AMBIENT") end)
+
+    {:ok, id} =
+      Jido.Harness.Process.start(%{
+        executable: interpreter(),
+        argv: ["-c", ~S(printf '[%s][%s]' "$HARNESS_AMBIENT" "$HARNESS_GIVEN")],
+        env: %{"HARNESS_GIVEN" => "given"},
+        env_mode: :replace
+      })
+
+    assert {:ok, %{state: :exited}} = Jido.Harness.Process.await(id, 15_000)
+    assert output(id) == "[][given]"
+  end
+
   defp start_interpreter(options \\ []) do
     argv = if windows?(), do: ["/d", "/q"], else: []
     Jido.Harness.Process.start(Map.merge(%{executable: interpreter(), argv: argv}, Map.new(options)))
@@ -175,8 +223,11 @@ defmodule Jido.Harness.PortProcessDriverTest do
   defp windows?, do: match?({:win32, _name}, :os.type())
 
   defp output(id) do
-    {:ok, events} = Jido.Harness.Process.replay(id)
-    events |> Enum.filter(&(&1.type == :stdout)) |> Enum.map_join(& &1.data)
+    {:ok, signals} = Jido.Harness.Process.replay(id)
+
+    signals
+    |> Enum.filter(&(Signal.kind(&1) == :process_stdout))
+    |> Enum.map_join(&SignalFactory.process_data/1)
   end
 
   defp await_output(id, text, attempts \\ 200)

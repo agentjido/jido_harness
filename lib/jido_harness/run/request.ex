@@ -7,7 +7,8 @@ defmodule Jido.Harness.RunRequest do
 
   @approval_modes [:default, :prompt, :auto_edit, :auto_approve]
   @sandbox_modes [:default, :read_only, :workspace_write, :unrestricted]
-  @reasoning_efforts [:off, :auto, :low, :medium, :high, :xhigh, :max]
+  @reasoning_efforts [:low, :medium, :high, :xhigh]
+  @timeout_fields [:runtime_timeout_ms, :idle_timeout_ms, :approval_timeout_ms]
   @keys [
     :prompt,
     :provider,
@@ -129,7 +130,7 @@ defmodule Jido.Harness.RunRequest do
       Map.has_key?(attrs, :prompt) and (not is_binary(attrs.prompt) or String.trim(attrs.prompt) == "") ->
         {:error, Error.validation("prompt must be a non-empty string", details: %{field: :prompt})}
 
-      field = invalid_timeout_field(attrs) ->
+      field = Enum.find(@timeout_fields, &invalid_timeout?(Map.get(attrs, &1, :infinity))) ->
         {:error, Error.validation("#{field} must be :infinity or a positive integer")}
 
       invalid_max_turns?(Map.get(attrs, :max_turns)) ->
@@ -144,12 +145,6 @@ defmodule Jido.Harness.RunRequest do
       true ->
         :ok
     end
-  end
-
-  defp invalid_timeout_field(attrs) do
-    Enum.find([:runtime_timeout_ms, :idle_timeout_ms, :approval_timeout_ms], fn field ->
-      invalid_timeout?(Map.get(attrs, field, :infinity))
-    end)
   end
 
   defp invalid_timeout?(:infinity), do: false

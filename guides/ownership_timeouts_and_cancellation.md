@@ -17,11 +17,7 @@ This supports workflows such as:
 - reconnect after that consumer exits;
 - await or cancel from a later process.
 
-To close a session when a local owner exits, pass `owner: pid` as a runtime
-option to `Jido.Harness.Session.start/3`. The Agent plugin uses this option
-to tie each session to its plugin activation.
-
-Application shutdown is the default ownership boundary. Resources are not rebuilt on a
+Application shutdown is the ownership boundary. Resources are not rebuilt on a
 new BEAM instance.
 
 ## Provider-owned processes
@@ -59,20 +55,18 @@ execution timeouts use `:infinity`; see the [architecture reference](reference/a
 :ok = Jido.Harness.Run.cancel(run_id)
 ```
 
-The run reaches `:cancelled` and emits exactly one `:run_cancelled` event.
+The run reaches `:cancelled` and emits exactly one `jido.harness.run.cancelled` Signal.
 Cancellation does not delete the resource; its result and journal remain
 available until pruning.
 
 ## Turn interruption
 
 ```elixir
-:ok = Jido.Harness.Session.interrupt(session_id, turn_id)
+:ok = Jido.Harness.Session.interrupt(session_id, :active)
 ```
 
-Interrupt ends one active turn and preserves the session when supported.
-After an await timeout, use the saved turn ID. The [turn recovery
-recipe](recipes/turn_recovery.md) shows how to wait again or interrupt that
-turn and check its final status.
+Interrupt ends one active turn and preserves the session when supported. The
+turn receives `:turn_interrupted`; the session can accept later input.
 
 ## Session close and kill
 

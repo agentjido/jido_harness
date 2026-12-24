@@ -7,10 +7,10 @@ defmodule Jido.Harness.EnvironmentModeTest do
   alias Jido.Harness.TestHelpers
 
   defmodule CaptureAdapter do
+    @behaviour Jido.Harness.Adapter
+
     alias Jido.Harness.ACPAgentSpec
     alias Jido.Harness.TestAdapter
-
-    @behaviour Jido.Harness.Adapter
 
     @impl true
     def spec do

@@ -3,7 +3,7 @@ defmodule Jido.Harness.TurnRequest do
 
   alias Jido.Harness.Error
 
-  @reasoning_efforts [:off, :auto, :low, :medium, :high, :xhigh, :max]
+  @reasoning_efforts [:low, :medium, :high, :xhigh]
   @keys [:prompt, :content, :attachments, :reasoning_effort, :output_schema, :metadata, :provider_options]
 
   @schema Zoi.struct(
@@ -65,9 +65,13 @@ defmodule Jido.Harness.TurnRequest do
 
   def text(%__MODULE__{content: content}) do
     content
-    |> Enum.filter(&(Map.get(&1, :type) in [:text, "text"]))
+    |> Enum.filter(&text_block?/1)
     |> Enum.map_join("\n", &(Map.get(&1, :text) || Map.get(&1, "text") || ""))
   end
+
+  @doc false
+  @spec text_block?(map()) :: boolean()
+  def text_block?(block), do: (Map.get(block, :type) || Map.get(block, "type")) in [:text, "text"]
 
   defp validate_input(attrs) do
     prompt = Map.get(attrs, :prompt)
@@ -91,7 +95,7 @@ defmodule Jido.Harness.TurnRequest do
 
   defp valid_input?(prompt, []) when is_binary(prompt), do: String.trim(prompt) != ""
   defp valid_input?(nil, [_ | _]), do: true
-  defp valid_input?(_, _), do: false
+  defp valid_input?(_prompt, _content), do: false
 
   defp shadows_normalized?(key) when is_atom(key), do: key in @keys
   defp shadows_normalized?(key) when is_binary(key), do: Map.has_key?(@key_strings, key)

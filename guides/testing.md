@@ -10,10 +10,11 @@ API or subscription usage.
 mix test
 mix quality
 mix docs --warnings-as-errors
+mix hex.build
 ```
 
 The default suite uses fixtures under `test/support/fixtures/`. It checks ACP
-mapping, terminal events, caller exits, timeouts, stdin, output, PTY behavior,
+mapping, terminal Signals, caller exits, timeouts, stdin, output, PTY behavior,
 journal rotation, replay gaps, and process cleanup. It excludes live provider
 and long process-soak and replay-load tests.
 
@@ -24,7 +25,7 @@ coverage limits, and required checks.
 
 The coverage percentage excludes imported Erlang engine source. The 70% floor
 continues to apply to Harness code. Native behavior has separate forced-error,
-process lifecycle, and escript checks.
+process lifecycle, and package checks.
 
 The default Antigravity tests use a small protocol fixture. CI also installs
 the pinned Node wrapper in a temporary directory and runs it against the fake
@@ -68,24 +69,6 @@ This task requires one provider. Its default prompt is
 `Reply with exactly: ready`. `--timeout` is in seconds. The task starts one
 finite run and fails on provider error or empty text.
 
-To check a specific model with native Antigravity, sign in to `agy` and start
-`iex -S mix` from the Harness checkout. Run the example with the path to an
-empty workspace. It sends one prompt and uses your Antigravity model quota.
-
-```elixir
-{:ok, result} =
-  Jido.Harness.run(:antigravity_native, "Use no tools. Reply with exactly the one word ready",
-    cwd: "/path/to/empty/workspace",
-    model: "gemini-4-neon",
-    reasoning_effort: :xhigh,
-    runtime_timeout_ms: 60_000,
-    await_timeout: 75_000
-  )
-
-:completed = result.status
-"ready" = String.trim(result.text)
-```
-
 ## Reusable integration contracts
 
 ```elixir
@@ -97,42 +80,6 @@ end
 
 Generated tests are tagged `:integration` and have a two-hour watchdog.
 Loading Harness does not start ExUnit or execute these tests.
-
-## Verify the Jido Agent wrappers
-
-Run these commands from the root of a Harness source checkout with the Jido
-Agent plugin. Install and authenticate the Codex, Claude Code, and Amp CLIs
-and their ACP adapters first. The readiness check sends no prompts. The live
-test sends two prompts per provider and uses your provider accounts.
-
-```console
-mix deps.get
-mix jido_harness.check --providers codex,claude,amp --strict
-mix test --no-cover --include integration test/integration/agent_wrapper_live_test.exs
-```
-
-If the Codex account default fails, set `HARNESS_AGENT_CODEX_MODEL` to a model
-that the installed Codex ACP adapter advertises for your account. A successful
-readiness check verifies that the CLI and ACP entry point are available. The
-live test also verifies that the account can complete a prompt.
-
-Start with `test/integration/agent_wrapper_live_test.exs`. It loads the three
-Agent definitions from `guides/recipes/agent_wrappers.exs`. Each Agent sends
-commands through `Jido.Harness.Plugin.Execute` and records result Signals in
-its state. The sample action denies permission requests. The prompts ask for
-text only.
-
-The expected result is three passing tests. Each test checks that the Agent:
-
-- Streams a text delta and receives exactly one successful terminal Signal
-  for each turn.
-- Returns a random value from the first prompt in the follow-up and opens only
-  one ACP session.
-- Closes its Harness session and ends the managed ACP process when the Agent
-  stops.
-
-For a local check that uses a fixture in place of a live provider, run
-`mix test --no-cover test/jido_harness/plugin_test.exs`.
 
 ## Select live coverage
 
@@ -147,7 +94,7 @@ mix test --no-cover --include integration test/integration/providers_test.exs \
 | Profile | Coverage |
 | --- | --- |
 | `smoke` | Readiness and one minimal run |
-| `contract` | Smoke checks, canonical events, results, replay, and reattachment |
+| `contract` | Smoke checks, ACP session identity, ACP ready Signal, results, replay, and reattachment |
 | `lifecycle` | Contract checks plus caller death, resume, cancellation, and cleanup |
 | `interactive` | Smoke checks and live two-turn ACP context |
 | `soak` | Smoke checks and one long-lived ACP session per selected provider |
@@ -166,7 +113,7 @@ installs the base CLI and its required ACP entry point.
 Select `JIDO_HARNESS_INTEGRATION_PROFILE=soak` with the same command. The default
 keeps each selected ACP session open for 10 minutes and sends a small turn every
 minute. Provider modules run concurrently. Each turn checks response text,
-session identity, process ownership, replay order, and terminal events.
+session identity, process ownership, replay order, and terminal Signals.
 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
@@ -187,7 +134,7 @@ mix test --no-cover --include soak test/jido_harness/process_startup_regression_
 
 The local check runs 50 timeouts and 400 short CLI processes without retries.
 CI uses 250 timeouts and 2,000 short processes. A failure
-includes the process state, stderr, and terminal events. Native CI runs this
+includes the process state, stderr, and terminal Signals. Native CI runs this
 check on macOS and Linux on every pull request and main push. It is excluded
 from the default suite to keep local checks short.
 
@@ -259,10 +206,10 @@ starts no CLI process and makes no network or model request. It checks:
 - one-byte frame fragments and text deltas at increasing sizes;
 - 5,000 frames with a slow reader, bounded queue bytes, and ordered delivery;
 - closing a paused reader;
-- 2,000 completed turns with fixed result and event budgets;
+- 2,000 completed turns with fixed result and Signal budgets;
 - cleanup of 1,000 and 10,000 waiting callers;
-- event encoding and secret removal at 1 KiB and 16 KiB payload sizes;
-- 3,000 live process events through a BEAM driver with no journal replay.
+- Signal encoding and secret removal at 1 KiB and 16 KiB payload sizes;
+- 3,000 live process Signals through a BEAM driver with no journal replay.
 
 Set `HARNESS_LOAD_BYTES` to increase the largest fragmentation input. The
 default is 262,144 bytes. Reduction counts check work growth without a fixed

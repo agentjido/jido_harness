@@ -107,16 +107,34 @@ defmodule Jido.Harness.ProcessSpec do
   end
 
   defp validate(%__MODULE__{} = spec) do
+    with :ok <- validate_command(spec),
+         :ok <- Validation.cwd(spec.cwd),
+         :ok <- validate_environment(spec),
+         :ok <- validate_io(spec),
+         :ok <- validate_timeouts(spec),
+         :ok <- validate_maps(spec) do
+      case RetentionOptions.normalize(spec.retention) do
+        {:ok, retention} -> {:ok, %{spec | retention: retention}}
+        {:error, _reason} = error -> error
+      end
+    end
+  end
+
+  defp validate_command(spec) do
     cond do
       not is_binary(spec.executable) or String.trim(spec.executable) == "" ->
         invalid("executable must be a non-empty string")
 
-      not valid_argv?(spec.argv) ->
+      not (is_list(spec.argv) and Enum.all?(spec.argv, &is_binary/1)) ->
         invalid("argv must be a list of strings")
 
-      Validation.cwd(spec.cwd) != :ok ->
-        Validation.cwd(spec.cwd)
+      true ->
+        :ok
+    end
+  end
 
+  defp validate_environment(spec) do
+    cond do
       not is_map(spec.env) or not Enum.all?(spec.env, &valid_env?/1) ->
         invalid("env must use string names and string, false, or nil values")
 
@@ -124,40 +142,38 @@ defmodule Jido.Harness.ProcessSpec do
         invalid("env_mode must be :overlay or :replace")
 
       true ->
-        validate_runtime(spec)
+        :ok
     end
   end
 
-  defp valid_argv?(argv), do: is_list(argv) and Enum.all?(argv, &is_binary/1)
-
-  defp validate_runtime(spec) do
+  defp validate_io(spec) do
     cond do
-      not is_boolean(spec.stdin) ->
-        invalid("stdin must be a boolean")
+      not is_boolean(spec.stdin) -> invalid("stdin must be a boolean")
+      not (is_boolean(spec.pty) or Keyword.keyword?(spec.pty)) -> invalid("pty must be a boolean or keyword list")
+      true -> :ok
+    end
+  end
 
-      not (is_boolean(spec.pty) or Keyword.keyword?(spec.pty)) ->
-        invalid("pty must be a boolean or keyword list")
+  defp validate_timeouts(spec) do
+    cond do
+      invalid_timeout?(spec.startup_timeout_ms) ->
+        invalid("startup_timeout_ms must be a positive integer")
 
-      field = invalid_timeout_field(spec) ->
-        allowed = if field == :startup_timeout_ms, do: "a positive integer", else: ":infinity or a positive integer"
-        invalid("#{field} must be #{allowed}")
+      invalid_timeout?(spec.runtime_timeout_ms) ->
+        invalid("runtime_timeout_ms must be :infinity or a positive integer")
+
+      invalid_timeout?(spec.idle_timeout_ms) ->
+        invalid("idle_timeout_ms must be :infinity or a positive integer")
 
       true ->
-        normalize_retention(spec)
+        :ok
     end
   end
 
-  defp normalize_retention(%{metadata: metadata, retention: retention} = spec)
-       when is_map(metadata) and is_map(retention) do
-    with {:ok, options} <- RetentionOptions.normalize(retention) do
-      {:ok, %{spec | retention: options}}
-    end
-  end
-
-  defp normalize_retention(_spec), do: invalid("metadata and retention must be maps")
-
-  defp invalid_timeout_field(spec) do
-    Enum.find([:startup_timeout_ms, :runtime_timeout_ms, :idle_timeout_ms], &invalid_timeout?(Map.fetch!(spec, &1)))
+  defp validate_maps(spec) do
+    if is_map(spec.metadata) and is_map(spec.retention),
+      do: :ok,
+      else: invalid("metadata and retention must be maps")
   end
 
   defp valid_env?({key, value}), do: is_binary(key) and (is_binary(value) or value in [false, nil])

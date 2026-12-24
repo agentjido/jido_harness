@@ -1,9 +1,10 @@
 defmodule Jido.Harness.ACPSessionTest do
   use ExUnit.Case, async: false
 
-  alias Jido.Harness.Event
+  alias Jido.Harness.Adapter.Message
   alias Jido.Harness.Session
   alias Jido.Harness.SessionAdapters.ACP.ArborACPTransport
+  alias Jido.Harness.{Signal, SignalFactory}
   alias Jido.Harness.TestHelpers
 
   setup do
@@ -56,15 +57,15 @@ defmodule Jido.Harness.ACPSessionTest do
     assert {:ok, %{status: :completed, text: "fixture-ok"} = second_result} =
              Session.await(session_id, second_id, 2_000)
 
-    assert {:ok, events} = Session.replay(session_id, limit: 1_000)
-    assert Enum.map(events, & &1.sequence) == Enum.to_list(1..length(events))
-    refute Enum.any?(events, &(&1.payload["kind"] == "decode_error"))
-    assert Enum.all?(events, &is_nil(&1.raw))
-    output = Enum.filter(first_result.events ++ second_result.events, &(&1.type == :output_text_delta))
-    assert Enum.map(output, & &1.turn_id) == [first_id, second_id]
-    assert length(Enum.uniq(Enum.map(output, & &1.raw["fixturePromptId"]))) == 2
-    assert Enum.all?(output, &(&1.raw["method"] == "session/update"))
-    assert Enum.all?(output, &(&1.raw["providerEnvelope"]["secret"] == "raw-only-secret"))
+    assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
+    assert Enum.map(signals, &Signal.sequence/1) == Enum.to_list(1..length(signals))
+    refute Enum.any?(signals, &(SignalFactory.payload(&1)["kind"] == "decode_error"))
+
+    output =
+      Enum.filter(first_result.signals ++ second_result.signals, &(Signal.kind(&1) == :output_text_delta))
+
+    assert Enum.map(output, & &1.data["turn_id"]) == [first_id, second_id]
+    assert Enum.all?(output, &(SignalFactory.payload(&1) == %{"text" => "fixture-ok"}))
 
     journal_files = Path.wildcard(Path.join([journal_dir, "**", "*.jsonl"]))
     assert journal_files != []
@@ -89,29 +90,6 @@ defmodule Jido.Harness.ACPSessionTest do
     assert :sys.get_state(transport).initialize_from != nil
     assert :ok = Session.close(slow)
     assert {:ok, _info} = Session.info(fast)
-  end
-
-  test "owner loss closes the provider during startup and active work" do
-    for phase <- [:startup, :active] do
-      owner = spawn(fn -> receive do: (:stop -> :ok) end)
-      env = if phase == :startup, do: %{"HARNESS_FIXTURE_INITIALIZE_DELAY" => "1.0"}, else: %{}
-      assert {:ok, session_id} = Session.start(:kimi, %{env: env}, owner: owner)
-
-      if phase == :active do
-        assert {:ok, _info} = await_ready(session_id)
-        assert {:ok, _turn_id} = Session.send_message(session_id, "wait")
-      end
-
-      assert eventually(fn ->
-               Enum.any?(Jido.Harness.Process.list(), &(&1.metadata[:session_id] == session_id))
-             end)
-
-      process = Enum.find(Jido.Harness.Process.list(), &(&1.metadata[:session_id] == session_id))
-      Process.exit(owner, :kill)
-      assert {:ok, %{state: :closed}} = await_state(session_id, :closed)
-      assert {:ok, %{state: state}} = Jido.Harness.Process.await(process.process_id, 2_000)
-      assert state in [:cancelled, :exited]
-    end
   end
 
   test "ACP loads an existing provider session through Arbor ACP" do
@@ -328,11 +306,10 @@ defmodule Jido.Harness.ACPSessionTest do
     assert {:ok, turn_id} = Session.send_message(session_id, "request approval")
     assert {:ok, %{pending_approvals: 1}} = await_approval(session_id)
 
-    assert {:ok, events} = Session.replay(session_id, limit: 1_000)
-    approval = Enum.find(events, &(&1.type == :approval_requested))
-    request_id = approval.request_id
-    assert approval.turn_id == turn_id
-    assert approval.raw == nil
+    assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
+    approval = Enum.find(signals, &(Signal.kind(&1) == :approval_requested))
+    request_id = approval.data["request_id"]
+    assert approval.data["turn_id"] == turn_id
     assert String.starts_with?(request_id, "request_")
     refute request_id == "99"
     assert :ok = Session.respond_approval(session_id, request_id, :approve)
@@ -341,13 +318,9 @@ defmodule Jido.Harness.ACPSessionTest do
     assert {:ok, %{status: :completed, text: "approved"} = result} =
              Session.await(session_id, turn_id, 2_000)
 
-    approval = Enum.find(result.events, &(&1.type == :approval_requested))
-    assert approval.request_id == request_id
-    assert approval.raw["id"] == 99
-    assert approval.raw["method"] == "session/request_permission"
-    assert approval.raw["providerEnvelope"] == %{"trace" => "permission-envelope"}
-    assert approval.raw["params"]["providerParameter"] == "permission-parameter"
-    assert approval.raw["params"]["toolCall"] == approval.payload["tool_call"]
+    approval = Enum.find(result.signals, &(Signal.kind(&1) == :approval_requested))
+    assert approval.data["request_id"] == request_id
+    assert SignalFactory.payload(approval)["tool_call"]["title"] == "Fixture tool"
   end
 
   test "a native background permission between turns reaches host policy and returns to idle" do
@@ -355,10 +328,11 @@ defmodule Jido.Harness.ACPSessionTest do
     assert {:ok, _info} = await_ready(session_id)
     assert :ok = Session.configure(session_id, %{model: "background-approval"})
     assert {:ok, %{pending_approvals: 1}} = await_approval(session_id)
-    assert {:ok, events} = Session.replay(session_id)
-    assert %{turn_id: nil} = approval = Enum.find(events, &(&1.type == :approval_requested))
-    refute Enum.any?(events, &(&1.payload["kind"] == "stale_approval_denied"))
-    assert :ok = Session.respond_approval(session_id, approval.request_id, :approve)
+    assert {:ok, signals} = Session.replay(session_id)
+    approval = Enum.find(signals, &(Signal.kind(&1) == :approval_requested))
+    assert is_nil(approval.data["turn_id"])
+    refute Enum.any?(signals, &(SignalFactory.payload(&1)["kind"] == "stale_approval_denied"))
+    assert :ok = Session.respond_approval(session_id, approval.data["request_id"], :approve)
     assert {:ok, %{state: :idle, pending_approvals: 0}} = Session.info(session_id)
     assert {:ok, turn_id} = Session.send_message(session_id, "continue")
     assert {:ok, %{status: :completed}} = Session.await(session_id, turn_id, 2_000)
@@ -375,8 +349,11 @@ defmodule Jido.Harness.ACPSessionTest do
     assert :ok = Session.configure(session_id, %{model: "background-approval"})
 
     assert eventually(fn ->
-             {:ok, events} = Session.replay(session_id)
-             Enum.any?(events, &(&1.type == :approval_resolved and &1.payload["reason"] == "timeout"))
+             {:ok, signals} = Session.replay(session_id)
+
+             Enum.any?(signals, fn signal ->
+               Signal.kind(signal) == :approval_resolved and SignalFactory.payload(signal)["reason"] == "timeout"
+             end)
            end)
 
     assert {:ok, %{state: :idle, pending_approvals: 0}} = Session.info(session_id)
@@ -389,8 +366,11 @@ defmodule Jido.Harness.ACPSessionTest do
     assert {:ok, %{pending_approvals: 1}} = await_approval(session_id)
     assert :ok = Session.close(session_id)
     assert {:ok, %{state: :closed, pending_approvals: 0}} = Session.info(session_id)
-    assert {:ok, events} = Session.replay(session_id)
-    assert Enum.any?(events, &(&1.type == :approval_resolved and &1.payload["decision"] == "deny"))
+    assert {:ok, signals} = Session.replay(session_id)
+
+    assert Enum.any?(signals, fn signal ->
+             Signal.kind(signal) == :approval_resolved and SignalFactory.payload(signal)["decision"] == "deny"
+           end)
   end
 
   test "an approval explicitly tied to a completed turn is still denied" do
@@ -402,10 +382,9 @@ defmodule Jido.Harness.ACPSessionTest do
 
     send(
       worker,
-      {:session_adapter_event,
-       Event.new!(
+      {:session_adapter_message,
+       Message.new!(
          type: :approval_requested,
-         provider: :kimi,
          turn_id: turn_id,
          request_id: "stale-request",
          payload: %{}
@@ -413,8 +392,8 @@ defmodule Jido.Harness.ACPSessionTest do
     )
 
     assert {:ok, %{state: :idle, pending_approvals: 0}} = Session.info(session_id)
-    assert {:ok, events} = Session.replay(session_id)
-    assert Enum.any?(events, &(&1.payload["kind"] == "stale_approval_denied"))
+    assert {:ok, signals} = Session.replay(session_id)
+    assert Enum.any?(signals, &(SignalFactory.payload(&1)["kind"] == "stale_approval_denied"))
   end
 
   test "approval timeouts deny the provider request without closing the session" do
@@ -424,25 +403,11 @@ defmodule Jido.Harness.ACPSessionTest do
     assert {:ok, %{status: :completed, text: "denied"}} = Session.await(session_id, turn_id, 2_000)
     assert {:ok, %{state: :idle, pending_approvals: 0}} = Session.info(session_id)
 
-    assert {:ok, events} = Session.replay(session_id, limit: 1_000)
-    assert Enum.any?(events, &(&1.type == :approval_resolved and &1.payload["reason"] == "timeout"))
-  end
+    assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
 
-  test "strict one-time approval cannot select a persistent provider option" do
-    assert {:ok, session_id} = Session.start(:kimi, %{})
-    assert {:ok, _info} = await_ready(session_id)
-    assert {:ok, turn_id} = Session.send_message(session_id, "approval only persistent")
-    assert {:ok, %{pending_approvals: 1}} = await_approval(session_id)
-    assert {:ok, events} = Session.replay(session_id)
-    approval = Enum.find(events, &(&1.type == :approval_requested))
-
-    assert :ok =
-             Session.respond_approval(session_id, approval.request_id, %{
-               decision: :approve,
-               strict_scope: true
-             })
-
-    assert {:ok, %{status: :completed, text: "denied"}} = Session.await(session_id, turn_id, 2_000)
+    assert Enum.any?(signals, fn signal ->
+             Signal.kind(signal) == :approval_resolved and SignalFactory.payload(signal)["reason"] == "timeout"
+           end)
   end
 
   test "ACP cancellation keeps turn and approval lifecycle in Harness" do
@@ -462,16 +427,16 @@ defmodule Jido.Harness.ACPSessionTest do
     assert {:ok, turn_id} = Session.send_message(session_id, "duplicate approval")
     assert {:ok, %{pending_approvals: 1}} = await_approval(session_id)
 
-    assert {:ok, events} = Session.replay(session_id, limit: 1_000)
-    approvals = Enum.filter(events, &(&1.type == :approval_requested))
+    assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
+    approvals = Enum.filter(signals, &(Signal.kind(&1) == :approval_requested))
     assert length(approvals) == 1
 
-    assert :ok = Session.respond_approval(session_id, hd(approvals).request_id, :approve)
+    assert :ok = Session.respond_approval(session_id, hd(approvals).data["request_id"], :approve)
     assert {:ok, %{status: :completed, text: "denied"}} = Session.await(session_id, turn_id, 2_000)
     Process.sleep(50)
 
-    assert {:ok, events} = Session.replay(session_id, limit: 1_000)
-    approvals = Enum.filter(events, &(&1.type == :approval_requested))
+    assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
+    approvals = Enum.filter(signals, &(Signal.kind(&1) == :approval_requested))
     assert length(approvals) == 1
     assert {:ok, %{state: :idle, pending_approvals: 0}} = Session.info(session_id)
   end

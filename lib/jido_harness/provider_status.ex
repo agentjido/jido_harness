@@ -64,6 +64,7 @@ defmodule Jido.Harness.ProviderStatus do
     do: smoke_ready and session_ready
 
   @doc false
+  @spec finalize(t()) :: t()
   def finalize(%__MODULE__{} = status) do
     ready = status.installed and status.compatible and status.authenticated != false
     %{status | smoke_ready: ready}

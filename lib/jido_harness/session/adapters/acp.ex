@@ -2,8 +2,9 @@ defmodule Jido.Harness.SessionAdapters.ACP do
   @moduledoc false
   @behaviour Jido.Harness.SessionAdapter
 
-  alias Jido.Harness.{Event, SessionAdapters.ACPTransport}
+  alias Jido.Harness.Adapter.Message
   alias Jido.Harness.SessionAdapter
+  alias Jido.Harness.SessionAdapters.ACPTransport
 
   @startup_timeout 30_000
 
@@ -14,13 +15,12 @@ defmodule Jido.Harness.SessionAdapters.ACP do
            {ACPTransport, {request, context}}
          ) do
       {:ok, pid} ->
-        case initialize(pid, request) do
+        case GenServer.call(pid, {:initialize, request}, @startup_timeout + 1_000) do
           {:ok, provider_session_id} ->
             SessionAdapter.emit(
               context.owner,
-              Event.new!(
-                type: :provider_event,
-                provider: context.provider,
+              Message.new!(
+                type: :provider_message,
                 provider_session_id: provider_session_id,
                 payload: %{"kind" => "acp_session_ready"}
               )
@@ -36,12 +36,6 @@ defmodule Jido.Harness.SessionAdapters.ACP do
       {:error, _reason} = error ->
         error
     end
-  catch
-    :exit, reason -> {:error, reason}
-  end
-
-  defp initialize(pid, request) do
-    GenServer.call(pid, {:initialize, request}, @startup_timeout + 1_000)
   catch
     :exit, reason -> {:error, reason}
   end

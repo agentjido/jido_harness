@@ -2,8 +2,15 @@ defmodule Jido.Harness.Adapters.Zai do
   @moduledoc "Z.AI provider profile using the Claude Code ACP adapter."
   @behaviour Jido.Harness.Adapter
 
+  alias Jido.Harness.{
+    Adapters.Helpers,
+    AdapterSpec,
+    Capabilities,
+    Error,
+    ProviderStatus
+  }
+
   alias Jido.Harness.ACPAgentSpec
-  alias Jido.Harness.{Adapters.Helpers, AdapterSpec, Capabilities, Error, ProviderStatus}
 
   @base_url "https://api.z.ai/api/anthropic"
   @provider_options [:base_url, :api_timeout_ms]

@@ -2,9 +2,9 @@ defmodule Jido.Harness.SessionManagerTest do
   use ExUnit.Case, async: false
 
   import Jido.Harness.TestHelpers
-
-  alias Jido.Harness.Event
+  alias Jido.Harness.Adapter.Message
   alias Jido.Harness.Session
+  alias Jido.Harness.Signal
 
   setup context do
     journal_dir = Path.join(System.tmp_dir!(), "jido-harness-session-test-#{System.unique_integer([:positive])}")
@@ -29,18 +29,18 @@ defmodule Jido.Harness.SessionManagerTest do
     assert {:ok, second} = Session.await(session_id, second_turn, 5_000)
     assert second.provider_session_id == "acp-fixture-session"
 
-    assert {:ok, events} = Session.replay(session_id, limit: 1_000)
-    assert hd(events).type == :session_started
-    assert Enum.any?(events, &(&1.type == :session_ready))
-    assert Enum.count(events, &(&1.type == :turn_completed)) == 2
-    assert Enum.map(events, & &1.sequence) == Enum.to_list(1..length(events))
-    assert Enum.all?(events, &(&1.session_id == session_id and is_nil(&1.run_id)))
+    assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
+    assert Signal.kind(hd(signals)) == :session_started
+    assert Enum.any?(signals, &(Signal.kind(&1) == :session_ready))
+    assert Enum.count(signals, &(Signal.kind(&1) == :turn_completed)) == 2
+    assert Enum.map(signals, &Signal.sequence/1) == Enum.to_list(1..length(signals))
+    assert Enum.all?(signals, &(&1.data["session_id"] == session_id and is_nil(&1.data["run_id"])))
 
     assert :ok = Session.close(session_id)
     assert {:ok, %{state: :closed}} = Session.info(session_id)
-    assert {:ok, events} = Session.replay(session_id, limit: 1_000)
-    assert Enum.count(events, &Event.session_terminal?/1) == 1
-    assert List.last(events).type == :session_closed
+    assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
+    assert Enum.count(signals, &Signal.session_terminal?/1) == 1
+    assert Signal.kind(List.last(signals)) == :session_closed
   end
 
   test "rejects concurrent sends and queues managed follow ups FIFO" do
@@ -55,12 +55,12 @@ defmodule Jido.Harness.SessionManagerTest do
     assert {:ok, %{status: :completed}} = Session.await(session_id, queued_one, 5_000)
     assert {:ok, %{status: :completed}} = Session.await(session_id, queued_two, 5_000)
 
-    assert {:ok, events} = Session.replay(session_id, limit: 1_000)
+    assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
 
     completed =
-      events
-      |> Enum.filter(&(&1.type == :turn_completed))
-      |> Enum.map(& &1.turn_id)
+      signals
+      |> Enum.filter(&(Signal.kind(&1) == :turn_completed))
+      |> Enum.map(& &1.data["turn_id"])
 
     assert completed == [active, queued_one, queued_two]
   end
@@ -120,6 +120,7 @@ defmodule Jido.Harness.SessionManagerTest do
             }} = Session.start(:claude, %{reasoning_effort: :xhigh})
   end
 
+  @tag requirement: "unsupported turn input is rejected before provider dispatch"
   test "rejects unsupported rich turn inputs before provider dispatch" do
     assert {:ok, session_id} = Session.start(:test)
     assert {:ok, _info} = await_idle(session_id)
@@ -136,6 +137,10 @@ defmodule Jido.Harness.SessionManagerTest do
              Session.send_message(session_id, %{prompt: "hello", provider_options: %{unknown: true}})
 
     assert {:ok, %{state: :idle}} = Session.info(session_id)
+
+    # Decoded JSON gives string keys; a plain text block is not multimodal input.
+    assert {:ok, turn_id} = Session.send_message(session_id, %{content: [%{"type" => "text", "text" => "hello"}]})
+    assert {:ok, %{status: :completed}} = Session.await(session_id, turn_id, 5_000)
   end
 
   test "drops late events after a turn terminal" do
@@ -148,18 +153,20 @@ defmodule Jido.Harness.SessionManagerTest do
 
     send(
       worker,
-      {:session_adapter_event,
-       Event.new!(
+      {:session_adapter_message,
+       Message.new!(
          type: :turn_completed,
-         provider: :test,
          turn_id: turn_id,
          payload: %{"duplicate" => true}
        )}
     )
 
     Process.sleep(10)
-    assert {:ok, events} = Session.replay(session_id, limit: 1_000)
-    assert Enum.count(events, &(&1.type == :turn_completed and &1.turn_id == turn_id)) == 1
+    assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
+
+    assert Enum.count(signals, fn signal ->
+             Signal.kind(signal) == :turn_completed and signal.data["turn_id"] == turn_id
+           end) == 1
   end
 
   test "closing an active session terminates active and queued turns without idle churn" do
@@ -171,12 +178,12 @@ defmodule Jido.Harness.SessionManagerTest do
 
     assert {:ok, %{status: :interrupted}} = Session.await(session_id, active_id, 2_000)
     assert {:ok, %{status: :interrupted}} = Session.await(session_id, queued_id, 2_000)
-    assert {:ok, events} = Session.replay(session_id, limit: 1_000)
+    assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
 
-    first_interrupted = Enum.find_index(events, &(&1.type == :turn_interrupted))
+    first_interrupted = Enum.find_index(signals, &(Signal.kind(&1) == :turn_interrupted))
     assert first_interrupted
-    refute events |> Enum.drop(first_interrupted) |> Enum.any?(&(&1.type == :session_idle))
-    assert List.last(events).type == :session_closed
+    refute signals |> Enum.drop(first_interrupted) |> Enum.any?(&(Signal.kind(&1) == :session_idle))
+    assert Signal.kind(List.last(signals)) == :session_closed
   end
 
   test "a transport exit produces a retained failed session instead of crashing its worker" do
@@ -190,9 +197,9 @@ defmodule Jido.Harness.SessionManagerTest do
     assert eventually(fn -> match?({:ok, %{state: :failed}}, Session.info(session_id)) end)
     assert Process.alive?(worker)
 
-    assert {:ok, events} = Session.replay(session_id, limit: 1_000)
-    assert Enum.count(events, &Event.session_terminal?/1) == 1
-    assert List.last(events).type == :session_failed
+    assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
+    assert Enum.count(signals, &Signal.session_terminal?/1) == 1
+    assert Signal.kind(List.last(signals)) == :session_failed
   end
 
   test "rejects the removed transport selection option" do

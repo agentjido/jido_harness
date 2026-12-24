@@ -17,16 +17,18 @@ defmodule Jido.Harness.ProcessDriver.Erlexec do
         |> maybe_stdin(spec.stdin, spec.pty)
         |> add_env(spec.env_mode, spec.env)
 
-      case :jido_harness_exec.run(command, options, spec.startup_timeout_ms) do
-        {:ok, _exec_pid, os_pid} = result when spec.pty != false and not spec.stdin ->
-          :jido_harness_exec.send(os_pid, <<4>>)
-          result
-
-        result ->
-          result
-      end
+      command
+      |> :jido_harness_exec.run(options, spec.startup_timeout_ms)
+      |> maybe_close_pty_input(spec)
     end
   end
+
+  defp maybe_close_pty_input({:ok, _exec_pid, os_pid} = result, spec) do
+    if spec.pty != false and not spec.stdin, do: :jido_harness_exec.send(os_pid, <<4>>)
+    result
+  end
+
+  defp maybe_close_pty_input(error, _spec), do: error
 
   defp validate_cwd(cwd) do
     if File.dir?(cwd) do

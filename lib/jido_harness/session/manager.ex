@@ -8,7 +8,7 @@ defmodule Jido.Harness.SessionManager do
   @max_replay_limit 10_000
 
   @doc "Validates a session request and starts its worker under the session supervisor."
-  def start(provider, request, owner) do
+  def start(provider, request) do
     with {:ok, adapter} <- Registry.lookup(provider),
          {:ok, spec} <- Registry.spec(provider),
          {:ok, acp_agent} <- require_acp_agent(spec),
@@ -20,7 +20,7 @@ defmodule Jido.Harness.SessionManager do
 
       case DynamicSupervisor.start_child(
              Jido.Harness.SessionSupervisor,
-             {SessionWorker, {id, provider, request, adapter, acp_agent, config, owner}}
+             {SessionWorker, {id, provider, request, adapter, acp_agent, config}}
            ) do
         {:ok, _pid} ->
           {:ok, id}
@@ -53,7 +53,7 @@ defmodule Jido.Harness.SessionManager do
     end)
   end
 
-  @doc "Validates the cursor and limit before requesting retained session events."
+  @doc "Validates the cursor and limit before requesting retained session Signals."
   def replay(id, options \\ []) do
     with {:ok, options} <- Validation.keyword_options(options),
          cursor = Keyword.get(options, :cursor, 0),
@@ -166,54 +166,52 @@ defmodule Jido.Harness.SessionManager do
 
     provider_option_names = inherited_options(acp_agent.session_provider_options, spec.provider_options)
 
-    unsupported = unsupported_field(request, normalized_options)
-
-    provider_options = validate_provider_options(request.provider_options, provider_option_names, spec.provider)
-    normalized_values = validate_normalized_values(request, spec, normalized_options)
-
-    with :ok <- validate_capabilities(request, acp_agent.capabilities, spec.provider) do
-      cond do
-        unsupported ->
-          {field, _value} = unsupported
-
-          {:error,
-           Error.validation("provider does not support normalized session option",
-             provider: spec.provider,
-             details: %{field: field}
-           )}
-
-        match?({:error, _}, provider_options) ->
-          provider_options
-
-        match?({:error, _}, normalized_values) ->
-          normalized_values
-
-        true ->
-          :ok
-      end
+    with :ok <- validate_capabilities(request, spec, acp_agent),
+         :ok <- validate_supported_fields(request, spec, normalized_options),
+         :ok <- validate_provider_options(request.provider_options, provider_option_names, spec.provider) do
+      validate_normalized_values(request, spec, normalized_options)
     end
   end
 
-  defp validate_capabilities(request, capabilities, provider) do
+  defp validate_capabilities(request, spec, acp_agent) do
     cond do
-      not is_nil(request.provider_session_id) and not capabilities.load_session ->
+      not is_nil(request.provider_session_id) and not acp_agent.capabilities.load_session ->
         {:error,
          Error.validation("ACP agent does not support session loading",
-           provider: provider,
+           provider: spec.provider,
            details: %{capability: :load_session}
          )}
 
       is_binary(request.provider_session_id) and is_binary(request.fork_session_id) ->
         {:error,
          Error.validation("give provider_session_id to resume a session or fork_session_id to fork one, not both",
-           provider: provider
+           provider: spec.provider
          )}
 
-      not is_nil(request.mcp_config) and not capabilities.mcp ->
-        {:error, Error.validation("ACP agent does not support MCP servers", provider: provider)}
+      not is_nil(request.mcp_config) and not acp_agent.capabilities.mcp ->
+        {:error, Error.validation("ACP agent does not support MCP servers", provider: spec.provider)}
 
       true ->
         :ok
+    end
+  end
+
+  defp validate_supported_fields(request, spec, normalized_options) do
+    request
+    |> Map.from_struct()
+    |> Enum.find(fn {field, value} ->
+      field not in @manager_fields and field not in normalized_options and value not in @empty_values
+    end)
+    |> case do
+      nil ->
+        :ok
+
+      {field, _value} ->
+        {:error,
+         Error.validation("provider does not support normalized session option",
+           provider: spec.provider,
+           details: %{field: field}
+         )}
     end
   end
 
@@ -222,14 +220,6 @@ defmodule Jido.Harness.SessionManager do
     if function_exported?(adapter, :acp_validate_request, 1),
       do: adapter.acp_validate_request(request),
       else: :ok
-  end
-
-  defp unsupported_field(request, normalized_options) do
-    request
-    |> Map.from_struct()
-    |> Enum.find(fn {field, value} ->
-      field not in @manager_fields and field not in normalized_options and value not in @empty_values
-    end)
   end
 
   defp inherited_options(:adapter, adapter_options), do: adapter_options

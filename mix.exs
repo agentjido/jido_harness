@@ -19,8 +19,7 @@ defmodule Jido.Harness.MixProject do
      [
        "guides/runs.md",
        "guides/interactive_sessions.md",
-       "guides/recipes/turn_recovery.md",
-       "guides/agent_plugin.md",
+       "guides/amp_orbs.md",
        "guides/managed_processes.md",
        "guides/recipes/policy_jobs.md"
      ]},
@@ -43,7 +42,7 @@ defmodule Jido.Harness.MixProject do
     {"Reference",
      [
        "guides/reference/configuration_reference.md",
-       "guides/reference/event_reference.md",
+       "guides/reference/signal_reference.md",
        "guides/reference/telemetry.md",
        "guides/reference/architecture.md",
        "guides/reference/dependencies.md"
@@ -80,7 +79,6 @@ defmodule Jido.Harness.MixProject do
       homepage_url: @source_url,
       docs: [
         main: "overview",
-        skip_code_autolink_to: &String.starts_with?(&1, "c:Jido.Agent.Extension."),
         source_ref: "v#{@version}",
         extras: @project_docs ++ Enum.flat_map(@guide_groups, &elem(&1, 1)),
         groups_for_extras: @guide_groups ++ [{"Project", @project_docs}],
@@ -88,6 +86,7 @@ defmodule Jido.Harness.MixProject do
         groups_for_modules: [
           "Core API": [
             Jido.Harness,
+            Jido.Harness.Amp,
             Jido.Harness.Run,
             Jido.Harness.Session,
             Jido.Harness.Process,
@@ -106,9 +105,13 @@ defmodule Jido.Harness.MixProject do
             Jido.Harness.ProcessSpec,
             Jido.Harness.ProcessInfo
           ],
-          "Events and errors": [
-            Jido.Harness.Event,
-            Jido.Harness.ProcessEvent,
+          "Amp Orb control": [
+            Jido.Harness.Amp.Orb,
+            Jido.Harness.Amp.OrbRequest,
+            Jido.Harness.Amp.Status
+          ],
+          "Signals and errors": [
+            Jido.Harness.Signal,
             Jido.Harness.Error
           ],
           "Providers and extension contracts": [
@@ -123,35 +126,46 @@ defmodule Jido.Harness.MixProject do
             Jido.Harness.ReplayStore,
             Jido.Harness.ReplayStore.Page
           ],
+          "Replay stores": [
+            Jido.Harness.ReplayStore.Memory,
+            Jido.Harness.ReplayStore.ETS,
+            Jido.Harness.ReplayStore.File
+          ],
           "Built-in adapters": [
             Jido.Harness.Adapters.Amp,
             Jido.Harness.Adapters.Antigravity,
-            Jido.Harness.Adapters.AntigravityNative,
             Jido.Harness.Adapters.Claude,
             Jido.Harness.Adapters.Codex,
             Jido.Harness.Adapters.Cursor,
             Jido.Harness.Adapters.Gemini,
             Jido.Harness.Adapters.Grok,
             Jido.Harness.Adapters.Kimi,
-            Jido.Harness.Adapters.Omp,
             Jido.Harness.Adapters.OpenCode,
             Jido.Harness.Adapters.Pi,
             Jido.Harness.Adapters.Zai
           ],
-          Testing: [Jido.Harness.IntegrationCase]
+          Testing: [Jido.Harness.IntegrationCase],
+          "Mix tasks": [Mix.Tasks.JidoHarness.Check, Mix.Tasks.JidoHarness.Chat]
         ],
         formatters: ["html"]
       ],
-      test_coverage: [tool: ExCoveralls, export: "cov"],
-      dialyzer: [plt_add_apps: [:mix, :ex_unit, :jido, :spark]],
+      # Match coveralls.json: the vendored erlexec sources are upstream code.
+      test_coverage: [
+        tool: ExCoveralls,
+        export: "cov",
+        ignore_modules: [:jido_harness_exec, :jido_harness_exec_app, :jido_harness_exec_util]
+      ],
+      dialyzer: [plt_add_apps: [:mix, :ex_unit]],
       # Hex packaging
       package: [
         name: :jido_harness,
         description: @description,
         files: [
           ".formatter.exs",
+          ".env.example",
           "CHANGELOG.md",
           "CONTRIBUTING.md",
+          "examples",
           "LICENSE",
           "README.md",
           "usage-rules.md",
@@ -208,17 +222,14 @@ defmodule Jido.Harness.MixProject do
   defp deps do
     [
       # Runtime
-      {:zoi, "~> 0.19.0"},
+      {:jido_signal, "~> 3.0.0-beta.5"},
+      {:zoi, "~> 0.18.11 or ~> 0.19.0 or ~> 0.20.0"},
       {:jason, "~> 1.4"},
       {:telemetry, "~> 1.3"},
       {:arbor_acp, "~> 1.0.0-rc.1"},
 
-      # Optional Jido V3 Agent integration
-      {:jido,
-       github: "agentjido/jido", ref: "e31627541976e79b9bb134906a4fc32c89758445", optional: true, runtime: false},
-
       # Dev/Test
-      {:plumbline, "~> 0.7.0", only: plumbline_envs(), runtime: false},
+      {:plumbline, "1.0.0-rc.1", only: plumbline_envs(), runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.31", only: :dev, runtime: false},

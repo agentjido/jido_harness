@@ -73,7 +73,7 @@ def complete_prompt(request_id, text="fixture-ok", stop_reason="end_turn"):
     send({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": stop_reason}})
 
 
-def request_permission(only_persistent=False):
+def request_permission():
     send(
         {
             "jsonrpc": "2.0",
@@ -85,8 +85,6 @@ def request_permission(only_persistent=False):
                 "providerParameter": "permission-parameter",
                 "toolCall": {"toolCallId": "tool-1", "title": "Fixture tool"},
                 "options": [
-                    {"optionId": "allow-always", "name": "Always", "kind": "allow_always"},
-                ] if only_persistent else [
                     {"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
                     {"optionId": "reject-once", "name": "Reject", "kind": "reject_once"},
                 ],
@@ -179,19 +177,11 @@ for line in sys.stdin:
         session_id = message.get("params", {}).get("sessionId", session_id)
         send({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": session_id}})
     elif method == "session/prompt":
-        receipt_path = os.environ.get("HARNESS_FIXTURE_PROMPT_LOG")
-        if receipt_path:
-            with open(receipt_path, "a") as receipts:
-                receipts.write("session/prompt\n")
         text = " ".join(
             block.get("text", "")
             for block in message.get("params", {}).get("prompt", [])
             if isinstance(block, dict)
         )
-        if text.strip() == "echo-attachment-links":
-            links = [block for block in message["params"]["prompt"] if block["type"] == "resource_link"]
-            complete_prompt(request_id, text=json.dumps(links))
-            continue
         if text == "write-isolated-fixture":
             if os.environ.get("CODEX_EPHEMERAL") != "1" or os.environ.get("CODEX_IGNORE_USER_CONFIG") != "1" or configured_mode != "agent":
                 sys.exit(1)
@@ -218,7 +208,7 @@ for line in sys.stdin:
             complete_prompt(request_id, text="0123456789" * 1000)
         elif "approval" in text:
             pending_prompt = request_id
-            request_permission(only_persistent="only persistent" in text)
+            request_permission()
             if "duplicate" in text:
                 request_permission()
         elif text == "wait with progress":
@@ -245,10 +235,6 @@ for line in sys.stdin:
         if os.environ.get("HARNESS_FIXTURE_CODEX_CONFIGURATION") == "1" and method == "session/set_config_option":
             if message["params"].get("configId") not in ["model", "mode", "reasoning_effort"]:
                 send({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unknown Codex config option"}})
-                continue
-        if os.environ.get("HARNESS_FIXTURE_OMP_CONFIGURATION") == "1" and method == "session/set_config_option":
-            if message["params"].get("configId") not in ["model", "mode", "thinking"]:
-                send({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unknown omp config option"}})
                 continue
         record_path = os.environ.get("HARNESS_FIXTURE_CONFIGURATION_LOG")
         if record_path:
@@ -310,6 +296,5 @@ for line in sys.stdin:
     elif request_id == 99 and pending_prompt is not None:
         outcome = message.get("result", {}).get("outcome", {})
         selected = outcome.get("optionId", "")
-        result_text = {"allow-once": "approved", "allow-always": "approved-always"}.get(selected, "denied")
-        complete_prompt(pending_prompt, text=result_text)
+        complete_prompt(pending_prompt, text="approved" if selected == "allow-once" else "denied")
         pending_prompt = None

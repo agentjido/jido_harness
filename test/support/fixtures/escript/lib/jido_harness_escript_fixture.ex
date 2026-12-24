@@ -1,8 +1,15 @@
 defmodule JidoHarnessEscriptFixture do
-  @moduledoc false
+  @moduledoc """
+  Escript package consumer used by the escript tests.
+
+  It bootstraps the bundled native helper, starts `:jido_harness`, and checks
+  that native process execution works from inside a packaged escript.
+  """
+
   alias Jido.Harness.Adapters.Antigravity
   alias Jido.Harness.Escript
   alias Jido.Harness.SessionRequest
+  alias Jido.Harness.Signal
 
   def main(_arguments) do
     cache_dir = System.fetch_env!("JIDO_HARNESS_ESCRIPT_CACHE_DIR")
@@ -34,7 +41,7 @@ defmodule JidoHarnessEscriptFixture do
     true = is_pid(manager)
 
     if System.get_env("JIDO_HARNESS_PACKAGE_WITH_ERLEXEC") == "1" do
-      external = Process.whereis(external_exec())
+      external = Process.whereis(:exec)
       true = is_pid(external) and external != manager
 
       {:ok, [stdout: ["external-native-ok\n"]]} =
@@ -47,8 +54,14 @@ defmodule JidoHarnessEscriptFixture do
       Jido.Harness.Process.start(%{executable: "/bin/echo", argv: ["escript-native-ok"], stdin: false})
 
     {:ok, %{state: :exited, exit_status: 0}} = Jido.Harness.Process.await(process_id, 5_000)
-    {:ok, events} = Jido.Harness.Process.replay(process_id)
-    output = events |> Enum.filter(&(&1.type == :stdout)) |> Enum.map(& &1.data) |> IO.iodata_to_binary()
+    {:ok, signals} = Jido.Harness.Process.replay(process_id)
+
+    output =
+      signals
+      |> Enum.filter(&(Signal.kind(&1) == :process_stdout))
+      |> Enum.map(& &1.data["payload"]["data"])
+      |> IO.iodata_to_binary()
+
     "escript-native-ok\n" = output
     IO.puts("PACKAGE_CONSUMER_OK")
   end

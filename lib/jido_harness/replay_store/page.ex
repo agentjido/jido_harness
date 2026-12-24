@@ -22,19 +22,24 @@ defmodule Jido.Harness.ReplayStore.Page do
 
   alias Jido.Harness.ReplayStore.Record
 
-  @schema Zoi.struct(__MODULE__, %{
-            records: Zoi.list(Zoi.any()) |> Zoi.default([]),
-            gaps: Zoi.list(Zoi.any()) |> Zoi.default([]),
-            next_cursor: Zoi.integer() |> Zoi.default(0),
-            oldest_sequence: Zoi.integer() |> Zoi.nullish(),
-            latest_sequence: Zoi.integer() |> Zoi.default(0),
-            bytes: Zoi.integer() |> Zoi.default(0)
-          })
+  @schema Zoi.struct(
+            __MODULE__,
+            %{
+              records: Zoi.list(Zoi.any()) |> Zoi.default([]),
+              gaps: Zoi.list(Zoi.any()) |> Zoi.default([]),
+              next_cursor: Zoi.integer() |> Zoi.default(0),
+              oldest_sequence: Zoi.integer() |> Zoi.nullish(),
+              latest_sequence: Zoi.integer() |> Zoi.default(0),
+              bytes: Zoi.integer() |> Zoi.default(0)
+            },
+            coerce: true
+          )
   @type t :: unquote(Zoi.type_spec(@schema))
   @enforce_keys Zoi.Struct.enforce_keys(@schema)
   defstruct Zoi.Struct.struct_fields(@schema)
 
   @doc "Returns the page schema."
+  @spec schema() :: Zoi.schema()
   def schema, do: @schema
 
   @doc "Constructs validated storage state."
@@ -53,29 +58,37 @@ defmodule Jido.Harness.ReplayStore.Page do
   @doc false
   @spec valid?(term(), non_neg_integer(), map()) :: boolean()
   def valid?(%__MODULE__{} = page, cursor, limits) do
-    is_list(page.records) and is_list(page.gaps) and
-      is_integer(page.bytes) and page.bytes >= 0 and page.bytes <= limits.max_bytes and
-      valid_cursor?(page, cursor) and
-      length(page.records) <= limits.max_events and length(page.gaps) <= limits.max_events + 1 and
-      valid_ranges?(page.records, page.gaps, cursor, page.next_cursor, limits.max_events)
+    valid_shape?(page, limits) and valid_cursor?(page, cursor) and valid_oldest?(page) and
+      valid_counts?(page, limits) and
+      valid_ranges?(page.records, page.gaps, cursor, page.next_cursor, limits.max_signals)
   end
 
   def valid?(_page, _cursor, _limits), do: false
 
-  defp valid_cursor?(page, cursor) do
-    is_integer(page.latest_sequence) and page.latest_sequence >= 0 and
-      is_integer(page.next_cursor) and page.next_cursor >= cursor and
-      page.next_cursor <= max(cursor, page.latest_sequence) and
-      (page.latest_sequence <= cursor or page.next_cursor > cursor) and
-      valid_oldest?(page.oldest_sequence, page.latest_sequence)
+  defp valid_shape?(page, limits) do
+    is_list(page.records) and is_list(page.gaps) and
+      is_integer(page.bytes) and page.bytes >= 0 and page.bytes <= limits.max_bytes and
+      is_integer(page.latest_sequence) and page.latest_sequence >= 0
   end
 
-  defp valid_oldest?(nil, _latest), do: true
-  defp valid_oldest?(oldest, latest), do: is_integer(oldest) and oldest > 0 and oldest <= latest
+  defp valid_cursor?(page, cursor) do
+    is_integer(page.next_cursor) and page.next_cursor >= cursor and
+      page.next_cursor <= max(cursor, page.latest_sequence) and
+      (page.latest_sequence <= cursor or page.next_cursor > cursor)
+  end
+
+  defp valid_oldest?(%{oldest_sequence: nil}), do: true
+
+  defp valid_oldest?(%{oldest_sequence: oldest, latest_sequence: latest}),
+    do: is_integer(oldest) and oldest > 0 and oldest <= latest
+
+  defp valid_counts?(page, limits) do
+    length(page.records) <= limits.max_signals and length(page.gaps) <= limits.max_signals + 1
+  end
 
   defp valid_ranges?([], [], cursor, last, remaining), do: cursor == last and remaining >= 0
 
-  defp valid_ranges?([%{"sequence" => sequence, "format_version" => 1} | records], gaps, cursor, last, remaining)
+  defp valid_ranges?([%{"sequence" => sequence, "format_version" => 2} | records], gaps, cursor, last, remaining)
        when sequence == cursor + 1 and remaining > 0,
        do: valid_ranges?(records, gaps, sequence, last, remaining - 1)
 
@@ -105,7 +118,7 @@ defmodule Jido.Harness.ReplayStore.Page do
     }
   end
 
-  defp consume(_record, %{count: count} = acc, %{max_events: limit}) when count >= limit,
+  defp consume(_record, %{count: count} = acc, %{max_signals: limit}) when count >= limit,
     do: {:halt, %{acc | complete?: false}}
 
   defp consume(record, acc, limits) when is_map(record), do: consume({record, Record.bytes(record)}, acc, limits)

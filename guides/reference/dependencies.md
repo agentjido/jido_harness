@@ -26,6 +26,9 @@ Harness does not require provider SDKs, `jido`, `jido_shell`, Sprites, or
 Splode. Provider routing, workspace provisioning, retries, and durable job
 storage belong to the host application.
 
+Amp Orb control uses the installed Amp CLI. It does not add the Amp TypeScript
+or Python SDK. Amp keeps the durable Orb and thread state.
+
 ## Bundled native process engine
 
 Harness includes a private copy of erlexec 2.5.0 in `vendor/erlexec/`. It owns
@@ -56,7 +59,7 @@ patch installer.
 The older Codex observation in
 [issue #71](https://github.com/agentjido/jido_harness/issues/71) had no captured
 stderr. Its cause remains unproven. Harness retains bounded process stderr
-and lifecycle events for any recurrence.
+and lifecycle Signals for any recurrence.
 
 ## Dependency audit
 
