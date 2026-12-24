@@ -542,7 +542,7 @@ defmodule Jido.Harness.PublicAPITest do
             executable: binary() | nil | nil,
             installed: boolean(),
             provider: atom(),
-            session_ready: boolean(),
+            session_ready: boolean() | nil | nil,
             smoke_ready: boolean(),
             version: binary() | nil | nil
           }

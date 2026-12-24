@@ -2,6 +2,7 @@ defmodule Jido.Harness.ReplayStore.Record do
   @moduledoc false
 
   alias Jido.Harness.Redaction
+  alias Jido.Signal.Codec
 
   @doc "Prepares one JSON-compatible Signal record for every store and fallback."
   @spec prepare(Jido.Signal.t(), Redaction.prepared() | [String.t()]) :: map()
@@ -10,7 +11,7 @@ defmodule Jido.Harness.ReplayStore.Record do
 
     wire =
       signal
-      |> Jido.Signal.Codec.to_map()
+      |> Codec.to_map()
       |> sanitize(secrets)
       |> redact_wire(secrets)
 

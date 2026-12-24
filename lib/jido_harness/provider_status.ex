@@ -5,6 +5,11 @@ defmodule Jido.Harness.ProviderStatus do
   Authentication may be `:unknown` when a CLI uses cached login that cannot be
   proven without a live request. `acp_agent` describes the provider's common
   interactive ACP entry point.
+
+  An adapter may set `session_ready: false` when it knows its ACP entry point
+  cannot start, for example without a required credential. `nil` means the
+  adapter did not check. `Jido.Harness.status/1` always returns a boolean: the
+  ACP executable must exist and the adapter must not have reported `false`.
   """
 
   alias Jido.Harness.{ACPAgentSpec, Capabilities}
@@ -20,7 +25,7 @@ defmodule Jido.Harness.ProviderStatus do
               smoke_ready: Zoi.boolean() |> Zoi.default(false),
               capabilities: Capabilities.schema() |> Zoi.default(%Capabilities{}),
               acp_agent: ACPAgentSpec.schema() |> Zoi.nullish(),
-              session_ready: Zoi.boolean() |> Zoi.default(false),
+              session_ready: Zoi.boolean() |> Zoi.nullish(),
               version: Zoi.string() |> Zoi.nullish(),
               executable: Zoi.string() |> Zoi.nullish(),
               error: Zoi.any() |> Zoi.nullish(),
@@ -61,7 +66,7 @@ defmodule Jido.Harness.ProviderStatus do
   @spec ready?(t()) :: boolean()
   @doc "Returns whether both the provider CLI and its ACP agent are ready."
   def ready?(%__MODULE__{smoke_ready: smoke_ready, session_ready: session_ready}),
-    do: smoke_ready and session_ready
+    do: smoke_ready and session_ready == true
 
   @doc false
   @spec finalize(t()) :: t()
