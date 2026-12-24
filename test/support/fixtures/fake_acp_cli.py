@@ -182,6 +182,10 @@ for line in sys.stdin:
             for block in message.get("params", {}).get("prompt", [])
             if isinstance(block, dict)
         )
+        if text.strip() == "echo-attachment-links":
+            links = [block for block in message["params"]["prompt"] if block["type"] == "resource_link"]
+            complete_prompt(request_id, text=json.dumps(links))
+            continue
         if text == "write-isolated-fixture":
             if os.environ.get("CODEX_EPHEMERAL") != "1" or os.environ.get("CODEX_IGNORE_USER_CONFIG") != "1" or configured_mode != "agent":
                 sys.exit(1)
@@ -235,6 +239,10 @@ for line in sys.stdin:
         if os.environ.get("HARNESS_FIXTURE_CODEX_CONFIGURATION") == "1" and method == "session/set_config_option":
             if message["params"].get("configId") not in ["model", "mode", "reasoning_effort"]:
                 send({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unknown Codex config option"}})
+                continue
+        if os.environ.get("HARNESS_FIXTURE_OMP_CONFIGURATION") == "1" and method == "session/set_config_option":
+            if message["params"].get("configId") not in ["model", "mode", "thinking"]:
+                send({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unknown omp config option"}})
                 continue
         record_path = os.environ.get("HARNESS_FIXTURE_CONFIGURATION_LOG")
         if record_path:

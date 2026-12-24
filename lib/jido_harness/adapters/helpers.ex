@@ -99,7 +99,7 @@ defmodule Jido.Harness.Adapters.Helpers do
     recipe = %{
       source: url,
       steps: [
-        %{executable: "curl", argv: ["-fsS", url, "-o", "<temporary-file>"]},
+        %{executable: "curl", argv: curl_download_argv(url, "<temporary-file>")},
         %{executable: "bash", argv: ["<temporary-file>"]}
       ]
     }
@@ -110,6 +110,10 @@ defmodule Jido.Harness.Adapters.Helpers do
       run_script_installer(provider, url, options)
     end
   end
+
+  # Installer hosts may redirect, but never off HTTPS.
+  defp curl_download_argv(url, output),
+    do: ["--fail", "--silent", "--show-error", "--location", "--proto-redir", "=https", url, "--output", output]
 
   defp run_script_installer(provider, url, options) do
     directory =
@@ -133,7 +137,7 @@ defmodule Jido.Harness.Adapters.Helpers do
 
   defp download_and_install(provider, url, directory, script, timeout) do
     with {:ok, download_output} <-
-           run_install_process(provider, %{executable: "curl", argv: ["-fsS", url, "-o", script]}, timeout),
+           run_install_process(provider, %{executable: "curl", argv: curl_download_argv(url, script)}, timeout),
          {:ok, install_output} <-
            run_install_process(provider, %{executable: "bash", argv: [script]}, timeout) do
       {:ok, %{provider: provider, status: :installed, output: download_output <> install_output}}

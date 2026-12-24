@@ -73,8 +73,9 @@ owns ACP messages and protocol correlation. Jido Connect owns service API
 integrations. The host application owns provider selection, workspace setup,
 approval policy, retries, and durable job records.
 
-Harness uses `jido_signal` for its public Signal types. It does not depend on
-the `jido` Agent runtime or `jido_connect`. See the
+Harness takes its public Signal types (`Jido.Signal`) from `jido` 3, which
+consolidates Actions, Signals and AI into one package. It uses no Agent runtime
+API and does not depend on `jido_connect`. See the
 [architecture reference](reference/architecture.md) for the process and
 protocol boundary, and [dependencies](reference/dependencies.md) for release
 audit guidance.

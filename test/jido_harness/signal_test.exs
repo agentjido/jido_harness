@@ -10,6 +10,12 @@ defmodule Jido.Harness.SignalTest do
   alias Jido.Harness.SignalFactory
   alias Jido.Harness.SignalTest.ProbeEvent
 
+  test "Signals come from the jido 3 package, not jido_signal" do
+    assert Application.get_application(Jido.Signal) == :jido
+    assert Application.get_application(Jido.Signal.Codec) == :jido
+    refute :jido_signal in Application.spec(:jido_harness, :applications)
+  end
+
   test "adapter payloads keep booleans and stringify other atoms" do
     message =
       Message.new!(type: :structured_output, payload: %{"value" => %{"ok" => true, "done" => false, "mode" => :fast}})

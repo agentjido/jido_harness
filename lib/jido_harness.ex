@@ -6,7 +6,7 @@ defmodule Jido.Harness do
   ACP activity into validated Elixir requests, ordered native Signals, terminal
   results, readiness information, capabilities, and errors. Built-in adapters
   cover Amp, Antigravity CLI (experimental), Claude Code, Codex, Cursor CLI,
-  Gemini CLI, Grok, Kimi Code, OpenCode, Pi, and Z.AI.
+  Gemini CLI, Grok, Kimi Code, Oh My Pi (experimental), OpenCode, Pi, and Z.AI.
 
   `run/3` is the simplest entry point. It starts one supervised finite run,
   waits for completion, and returns a `Jido.Harness.RunResult`.
@@ -35,6 +35,8 @@ defmodule Jido.Harness do
   [normalization guide](normalization_and_data_model.html).
   """
 
+  require Logger
+
   alias Jido.Harness.Adapters.Helpers
   alias Jido.Harness.{AdapterSpec, Error, ProviderStatus, Registry, Run, RunRequest, RunResult, Validation}
 
@@ -48,7 +50,12 @@ defmodule Jido.Harness do
   @spec version() :: String.t()
   def version, do: @version
 
-  @doc "Returns all built-in and configured adapter specs, ordered by provider name."
+  @doc """
+  Returns all built-in and configured adapter specs, ordered by provider name.
+
+  A configured provider whose adapter spec fails validation is left out and
+  logged as a warning; `status/1` and `install/2` return its error.
+  """
   @spec providers() :: [AdapterSpec.t()]
   def providers do
     Registry.providers()
@@ -56,8 +63,12 @@ defmodule Jido.Harness do
     |> Enum.sort()
     |> Enum.flat_map(fn provider ->
       case Registry.spec(provider) do
-        {:ok, spec} -> [spec]
-        _error -> []
+        {:ok, spec} ->
+          [spec]
+
+        {:error, error} ->
+          Logger.warning("Jido.Harness omits provider #{inspect(provider)}: #{Exception.message(error)}")
+          []
       end
     end)
   end
@@ -98,34 +109,73 @@ defmodule Jido.Harness do
     with {:ok, adapter} <- Registry.lookup(provider),
          {:ok, spec} <- Registry.spec(provider),
          config = Registry.provider_config(provider),
-         {:ok, status} <- adapter.status(config) do
+         {:ok, status} <- adapter_status(provider, adapter, config) do
       acp_agent = spec.acp_agent
       acp_path = config[:acp_path] || config["acp_path"] || (acp_agent && acp_agent.executable)
-      session_ready = not is_nil(acp_agent) and executable_available?(acp_path)
+
+      session_ready =
+        status.session_ready != false and not is_nil(acp_agent) and executable_available?(acp_path)
+
       {:ok, %{status | acp_agent: acp_agent, session_ready: session_ready}}
+    end
+  end
+
+  defp adapter_status(provider, adapter, config) do
+    case adapter.status(config) do
+      {:ok, %ProviderStatus{}} = ok ->
+        ok
+
+      {:error, %Error{}} = error ->
+        error
+
+      other ->
+        reason = with {:error, reason} <- other, do: reason
+
+        {:error,
+         Error.new(:provider, "provider status check failed: #{inspect(reason, limit: 10, printable_limit: 500)}",
+           provider: provider,
+           cause: reason
+         )}
     end
   end
 
   @doc """
   Performs or previews the provider CLI and required ACP adapter installation recipes.
 
-  Pass `dry_run: true` to return the recipe without running it. For a provider
-  with a native ACP mode, the result is the CLI recipe result, such as
-  `%{provider: :cursor, status: :dry_run, recipe: recipe}`. For a provider that
-  needs a separate ACP adapter, the result wraps both steps as
-  `%{provider: provider, status: status, components: %{cli: cli, acp: acp}}`,
-  where `status` comes from the ACP step.
+  Pass `dry_run: true` to return the recipe without running it. Every provider
+  returns `%{provider: provider, status: status, components: %{cli: cli, acp: acp}}`.
+  `acp` is `nil` when the CLI has a native ACP mode. `status` is the shared
+  status of the steps, `:dry_run` or `:installed`.
+
+  If the CLI step succeeds and the ACP adapter step fails, the error's
+  `details.completed` holds the CLI result, so callers can tell that the CLI
+  is already installed.
   """
   @spec install(provider(), keyword()) :: result(term())
   def install(provider, options \\ []) do
     with {:ok, adapter} <- Registry.lookup(provider),
          {:ok, spec} <- Registry.spec(provider),
          {:ok, cli_result} <- install_cli(provider, adapter, options),
-         {:ok, acp_result} <- install_acp_agent(provider, spec.acp_agent, options) do
-      case acp_result do
-        nil -> {:ok, cli_result}
-        result -> {:ok, %{provider: provider, status: result.status, components: %{cli: cli_result, acp: result}}}
-      end
+         {:ok, acp_result} <- install_acp_step(provider, spec.acp_agent, options, cli_result) do
+      {:ok, %{provider: provider, status: cli_result.status, components: %{cli: cli_result, acp: acp_result}}}
+    end
+  end
+
+  defp install_acp_step(provider, acp_agent, options, cli_result) do
+    case install_acp_agent(provider, acp_agent, options) do
+      {:ok, _result} = ok ->
+        ok
+
+      {:error, %Error{} = error} ->
+        {:error, %{error | details: Map.put(error.details, :completed, %{cli: cli_result})}}
+
+      {:error, reason} ->
+        {:error,
+         Error.new(:provider, "ACP adapter installation failed",
+           provider: provider,
+           cause: reason,
+           details: %{completed: %{cli: cli_result}}
+         )}
     end
   end
 

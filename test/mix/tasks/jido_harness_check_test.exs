@@ -210,7 +210,7 @@ defmodule Mix.Tasks.JidoHarness.CheckTest do
              "check_raising: status probe exploded",
              "check_throwing: throw: :status_thrown",
              "check_failing: version probe failed",
-             "check_opaque: {:probe_crashed, 42}"
+             "check_opaque: provider status check failed: {:probe_crashed, 42}"
            ]
 
     assert "  install check_raising CLI: download https://example.invalid/install.sh and run it with bash" in info

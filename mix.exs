@@ -140,6 +140,7 @@ defmodule Jido.Harness.MixProject do
             Jido.Harness.Adapters.Gemini,
             Jido.Harness.Adapters.Grok,
             Jido.Harness.Adapters.Kimi,
+            Jido.Harness.Adapters.Omp,
             Jido.Harness.Adapters.OpenCode,
             Jido.Harness.Adapters.Pi,
             Jido.Harness.Adapters.Zai
@@ -222,8 +223,8 @@ defmodule Jido.Harness.MixProject do
   defp deps do
     [
       # Runtime
-      {:jido_signal, "~> 3.0.0-beta.5"},
-      {:zoi, "~> 0.18.11 or ~> 0.19.0 or ~> 0.20.0"},
+      {:jido, "~> 3.0.0-beta.3"},
+      {:zoi, "~> 0.19.0 or ~> 0.20.0"},
       {:jason, "~> 1.4"},
       {:telemetry, "~> 1.3"},
       {:arbor_acp, "~> 1.0.0-rc.1"},

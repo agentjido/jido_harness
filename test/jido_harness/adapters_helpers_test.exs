@@ -61,7 +61,21 @@ defmodule Jido.Harness.AdaptersHelpersTest do
     assert {:ok, %{status: :dry_run, recipe: %{source: "https://example.invalid/i.sh", steps: [download, run]}}} =
              Helpers.install_script(:fixture, "https://example.invalid/i.sh", dry_run: true)
 
-    assert download == %{executable: "curl", argv: ["-fsS", "https://example.invalid/i.sh", "-o", "<temporary-file>"]}
+    assert download == %{
+             executable: "curl",
+             argv: [
+               "--fail",
+               "--silent",
+               "--show-error",
+               "--location",
+               "--proto-redir",
+               "=https",
+               "https://example.invalid/i.sh",
+               "--output",
+               "<temporary-file>"
+             ]
+           }
+
     assert run == %{executable: "bash", argv: ["<temporary-file>"]}
     assert process_ids() == existing_ids
   end

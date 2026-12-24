@@ -36,6 +36,7 @@ defmodule Jido.Harness.PublicAPITest do
     @spec new(keyword() | map()) :: {:error, Jido.Harness.Error.t()} | {:ok, t()}
     @spec schema() :: Zoi.schema()
     @struct argv: :optional,
+            attachment_link_name: :optional,
             auth_method: :optional,
             capabilities: :optional,
             configuration_options: :optional,
@@ -50,6 +51,7 @@ defmodule Jido.Harness.PublicAPITest do
             turn_provider_options: :optional
     @type t() :: %Jido.Harness.ACPAgentSpec{
             argv: [binary()],
+            attachment_link_name: :basename | :uri,
             auth_method: binary() | nil | nil,
             capabilities: %Jido.Harness.SessionCapabilities{
               approvals: boolean(),
@@ -120,6 +122,7 @@ defmodule Jido.Harness.PublicAPITest do
             acp_agent:
               %Jido.Harness.ACPAgentSpec{
                 argv: [binary()],
+                attachment_link_name: :basename | :uri,
                 auth_method: binary() | nil | nil,
                 capabilities: %Jido.Harness.SessionCapabilities{
                   approvals: boolean(),
@@ -192,6 +195,9 @@ defmodule Jido.Harness.PublicAPITest do
   end
 
   public_api Jido.Harness.Adapters.Kimi do
+  end
+
+  public_api Jido.Harness.Adapters.Omp do
   end
 
   public_api Jido.Harness.Adapters.OpenCode do
@@ -497,6 +503,7 @@ defmodule Jido.Harness.PublicAPITest do
             acp_agent:
               %Jido.Harness.ACPAgentSpec{
                 argv: [binary()],
+                attachment_link_name: :basename | :uri,
                 auth_method: binary() | nil | nil,
                 capabilities: %Jido.Harness.SessionCapabilities{
                   approvals: boolean(),
@@ -542,7 +549,7 @@ defmodule Jido.Harness.PublicAPITest do
             executable: binary() | nil | nil,
             installed: boolean(),
             provider: atom(),
-            session_ready: boolean(),
+            session_ready: boolean() | nil | nil,
             smoke_ready: boolean(),
             version: binary() | nil | nil
           }
@@ -732,7 +739,7 @@ defmodule Jido.Harness.PublicAPITest do
             provider: atom() | nil | nil,
             provider_options: %{optional(atom() | binary()) => any()},
             provider_session_id: binary() | nil | nil,
-            reasoning_effort: :high | :low | :medium | :xhigh | nil | nil,
+            reasoning_effort: :auto | :high | :low | :max | :medium | :off | :xhigh | nil | nil,
             runtime_timeout_ms: :infinity | integer(),
             sandbox_mode: :default | :read_only | :unrestricted | :workspace_write,
             structured_output:
@@ -988,7 +995,7 @@ defmodule Jido.Harness.PublicAPITest do
             provider: atom() | nil | nil,
             provider_options: %{optional(atom() | binary()) => any()},
             provider_session_id: binary() | nil | nil,
-            reasoning_effort: :high | :low | :medium | :xhigh | nil | nil,
+            reasoning_effort: :auto | :high | :low | :max | :medium | :off | :xhigh | nil | nil,
             retention: %{optional(atom() | binary()) => any()},
             sandbox_mode: :default | :read_only | :unrestricted | :workspace_write,
             session_idle_timeout_ms: :infinity | integer(),
@@ -1043,7 +1050,7 @@ defmodule Jido.Harness.PublicAPITest do
             output_schema: %{optional(binary()) => any()} | nil | nil,
             prompt: binary() | nil | nil,
             provider_options: %{optional(atom() | binary()) => any()},
-            reasoning_effort: :high | :low | :medium | :xhigh | nil | nil
+            reasoning_effort: :auto | :high | :low | :max | :medium | :off | :xhigh | nil | nil
           }
   end
 

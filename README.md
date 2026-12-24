@@ -93,7 +93,7 @@ results. See [Choose an API](guides/overview.md#choose-an-api).
 ## Providers
 
 Built-in adapters cover Amp, Antigravity CLI (experimental), Claude Code, Codex,
-Cursor CLI, Gemini CLI, Grok, Kimi Code, OpenCode, Pi, and Z.AI. Options and capabilities differ between
+Cursor CLI, Gemini CLI, Grok, Kimi Code, Oh My Pi (experimental), OpenCode, Pi, and Z.AI. Options and capabilities differ between
 providers. Unsupported options return an error.
 
 The [provider guide](guides/providers.md) lists entry points, installation
@@ -119,8 +119,9 @@ Arbor ACP owns the ACP protocol. Jido Connect owns service API integrations.
 Application code owns provider selection, workspace setup, approval policy,
 and decisions about the result.
 
-Harness uses `jido_signal` for its public Signal types. It does not depend on
-the `jido` Agent runtime or `jido_connect`. See the
+Harness takes its public Signal types (`Jido.Signal`) from `jido` 3, which
+consolidates Actions, Signals and AI into one package. It uses no Agent runtime
+API and does not depend on `jido_connect`. See the
 [architecture](guides/reference/architecture.md) and
 [dependency reference](guides/reference/dependencies.md).
 
