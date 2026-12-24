@@ -130,6 +130,7 @@ defmodule Jido.Harness.SessionAdapters.ACP.ArborACPTransport.Bridge do
        %{
          process_manager: process_manager,
          process_id: process_id,
+         process_owner: process_owner,
          listener: listener,
          stream: stream,
          reader: nil,
@@ -295,8 +296,14 @@ defmodule Jido.Harness.SessionAdapters.ACP.ArborACPTransport.Bridge do
        when kind in [:process_failed, :process_timed_out, :process_exited, :process_cancelled] do
     type = kind |> Atom.to_string() |> String.replace_prefix("process_", "") |> String.to_existing_atom()
     state = record_lifecycle(state, signal)
-    details = diagnostics(state, type, data)
-    {:noreply, stop_for_process_signal(state, type, details)}
+
+    # Stopping a run shuts down its adapter task, which owns the ACP process.
+    if type == :cancelled and not Process.alive?(state.process_owner) do
+      send(state.listener, {:acp_process_owner_stopped, state.process_owner})
+      {:noreply, close_state(state, :closed, true)}
+    else
+      {:noreply, stop_for_process_signal(state, type, diagnostics(state, type, data))}
+    end
   end
 
   @impl true

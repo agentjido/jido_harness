@@ -1,6 +1,7 @@
 defmodule Jido.Harness.RunManagerTest do
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
   import Jido.Harness.TestHelpers
   alias Jido.Harness.ProviderStatus
   alias Jido.Harness.Run
@@ -271,6 +272,43 @@ defmodule Jido.Harness.RunManagerTest do
     assert eventually(fn -> Registry.lookup(Jido.Harness.RunRegistry, run_id) == [] end)
   end
 
+  test "fallback cancellation closes an active ACP run without transport errors" do
+    {run_id, process_id} = start_waiting_run()
+
+    transport =
+      Jido.Harness.SessionTransportSupervisor
+      |> DynamicSupervisor.which_children()
+      |> Enum.find_value(fn {_, pid, _, _} ->
+        if Map.get(:sys.get_state(pid).context, :run_id) == run_id, do: pid
+      end)
+
+    assert is_pid(transport)
+    monitor = Process.monitor(transport)
+
+    {reason, log} =
+      with_log(fn ->
+        assert :ok = Run.cancel(run_id)
+        assert {:ok, result} = Run.await(run_id, 5_000)
+        assert result.status == :cancelled
+        assert Enum.count(result.signals, &Signal.terminal?/1) == 1
+        assert Signal.kind(List.last(result.signals)) == :run_cancelled
+        assert {:ok, %{state: :cancelled, exit_status: 0}} = Jido.Harness.Process.await(process_id, 5_000)
+        assert_receive {:DOWN, ^monitor, :process, ^transport, reason}, 5_000
+        reason
+      end)
+
+    refute log =~ "ACP transport error"
+    assert reason == :normal
+  end
+
+  test "an ACP process cancelled while the run is active fails the run" do
+    {run_id, process_id} = start_waiting_run()
+    assert :ok = Jido.Harness.Process.cancel(process_id)
+    assert {:ok, result} = Run.await(run_id, 5_000)
+    assert result.status == :failed
+    assert Signal.kind(List.last(result.signals)) == :run_failed
+  end
+
   test "fallback cancellation stops the ACP worker and emits one terminal event" do
     assert {:ok, run_id} = Run.start(:test, %{prompt: "wait"})
     assert :ok = Run.cancel(run_id)
@@ -355,6 +393,18 @@ defmodule Jido.Harness.RunManagerTest do
 
     assert {:error, %Jido.Harness.Error{message: "options must be a keyword list"}} =
              Run.replay("missing", %{cursor: 0})
+  end
+
+  defp start_waiting_run do
+    assert {:ok, run_id} = Run.start(:test, %{prompt: "wait with progress"})
+    process_id = await_owned_process(run_id)
+
+    assert eventually(fn ->
+             {:ok, signals} = Jido.Harness.Process.replay(process_id)
+             inspect(signals) =~ "fixture waiting for cancellation"
+           end)
+
+    {run_id, process_id}
   end
 
   defp await_owned_process(run_id, attempts \\ 100)
