@@ -41,6 +41,7 @@ defmodule Jido.Harness.APITest do
     assert result.provider == :test
   end
 
+  @tag requirement: "an await timeout does not cancel the run"
   test "an await timeout returns without cancelling the run" do
     assert {:error, :timeout} = Jido.Harness.run(:test, "slow", await_timeout: 10)
     assert [%{state: :running} = info] = Run.list(providers: [:test])

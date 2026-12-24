@@ -171,6 +171,7 @@ defmodule Jido.Harness.RunManagerTest do
     refute status.capabilities.native_cancel?
   end
 
+  @tag requirement: "readiness requires the ACP executable"
   test "readiness requires the ACP executable" do
     config = Application.fetch_env!(:jido_harness, :provider_config)
     Application.put_env(:jido_harness, :provider_config, put_in(config.test.acp_path, "missing-acp-fixture"))
@@ -217,6 +218,7 @@ defmodule Jido.Harness.RunManagerTest do
     end
   end
 
+  @tag requirement: "an await timeout does not cancel the run"
   test "await timeout does not cancel a run" do
     assert {:ok, run_id} = Run.start(:test, %{prompt: "slow"})
     assert {:error, :timeout} = Run.await(run_id, 10)

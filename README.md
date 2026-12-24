@@ -100,6 +100,18 @@ The [provider guide](guides/providers.md) lists entry points, installation
 requirements, model selection, and current isolation limits. No built-in
 version 3 ACP profile advertises structured output.
 
+## Components
+
+| Component | Owner |
+| --- | --- |
+| [Runs](guides/runs.md) | Agent Jido Team |
+| [Interactive sessions](guides/interactive_sessions.md) | Agent Jido Team |
+| [Managed processes](guides/managed_processes.md) | Agent Jido Team |
+| [Providers and adapters](guides/providers.md) | Agent Jido Team |
+| [Replay stores](guides/replay_stores.md) | Agent Jido Team |
+| [Amp Orbs](guides/amp_orbs.md) | Agent Jido Team |
+| [Escript packaging](guides/escripts.md) | Agent Jido Team |
+
 ## Place in the Jido ecosystem
 
 Harness owns coding-agent execution, process lifetime, and native Signals.

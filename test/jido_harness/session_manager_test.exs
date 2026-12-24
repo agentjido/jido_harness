@@ -120,6 +120,7 @@ defmodule Jido.Harness.SessionManagerTest do
             }} = Session.start(:claude, %{reasoning_effort: :xhigh})
   end
 
+  @tag requirement: "unsupported turn input is rejected before provider dispatch"
   test "rejects unsupported rich turn inputs before provider dispatch" do
     assert {:ok, session_id} = Session.start(:test)
     assert {:ok, _info} = await_idle(session_id)
