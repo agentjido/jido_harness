@@ -155,6 +155,7 @@ conflicts, expiry, close, and repeated delete. Separate tests check fallback,
 redaction, owner exit, and public APIs.
 
 Run `mix run bench/replay_store.exs` to compare the original queue buffer,
-worker-owned indexed memory, and ETS without provider tools. See
+worker-owned indexed memory, ETS, and the default file store without provider
+tools. It reports when indexed reads repay their extra append time. See
 [Testing](testing.md#replay-store-measurements) and the recorded
 [benchmark results](replay_store_benchmarks.md).
