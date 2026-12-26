@@ -5,7 +5,7 @@ defmodule Jido.Harness.AdapterTest do
   alias Jido.Harness.Adapters.{Claude, Codex, Gemini, Kimi, Omp, Zai}
 
   @profiles %{
-    amp: {"amp-acp", :adapter, "amp-acp@0.9.0", []},
+    amp: {"amp-acp", :adapter, "amp-acp@0.14.0", []},
     antigravity: {"refined-antigravity-acp", :adapter, "@simonepri/refined-antigravity-acp@1.6.3", []},
     antigravity_native: {"agy", :native, nil, ["acp", "--stdio"]},
     claude: {"claude-agent-acp", :adapter, "@agentclientprotocol/claude-agent-acp@0.70.0", []},
