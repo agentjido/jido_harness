@@ -271,14 +271,23 @@ mix run bench/replay_store.exs
 HARNESS_STORE_RECORDS=64000 HARNESS_STORE_READS=2000 mix run bench/replay_store.exs
 ```
 
-The benchmark compares the original queue buffer, indexed worker memory, and
-ETS with 1 and 32 resources and 256-byte and 4-KiB payloads. Each resource has
-its own owner process. Output reports append, tail-read, and empty-read time
-and reductions, retained counts, logical bytes, process and ETS memory, VM
-memory snapshots, queue length, and memory after cleanup. Byte limits default
-to 4 MiB per resource (`HARNESS_STORE_BYTES`). Record counts default to 16,000
-across resources, and each owner performs 1,000 reads of each kind. Many-owner
-times are summed worker times, not aggregate wall-clock throughput.
+The benchmark compares the original queue buffer, indexed worker memory, ETS,
+and the default file store with 1 and 32 resources and 256-byte and 4-KiB
+payloads. Each resource has its own owner process. Each scenario runs once to
+warm up and then `HARNESS_STORE_RUNS` times (default 3). Output reports the
+median, minimum, and maximum of append, tail-read, caught-up-read, and cleanup
+time, as summed worker time and as elapsed wall time, plus reductions,
+retained counts, logical bytes, process, ETS, and disk bytes, VM memory
+snapshots, and memory after cleanup. Byte limits default to 4 MiB per resource
+(`HARNESS_STORE_BYTES`); the file store uses 32 segments per budget, the same
+ratio as its defaults. Record counts default to 16,000 across resources, and
+each owner performs 1,000 reads of each kind. Many-owner summed worker times
+include time spent waiting for a scheduler; use elapsed time for throughput.
+
+The last lines report break-even reads per 1,000 appends for single-owner
+cases, or the reason the ratio is invalid. `ReplayStoreBench.BreakEven` in
+`bench/replay_store_break_even.exs` computes them, and
+`test/jido_harness/replay_store_break_even_test.exs` covers it in `mix test`.
 
 Repeated payload binaries are shared. Logical budgets and VM memory differ;
 allocator behavior and other VM processes affect total memory snapshots. The
