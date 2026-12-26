@@ -122,7 +122,7 @@ guard when changing the package pin.
 
 | Provider | ACP package |
 | --- | --- |
-| Amp | `amp-acp@0.9.0` |
+| Amp | `amp-acp@0.14.0` |
 | Antigravity CLI | `@simonepri/refined-antigravity-acp@1.6.3` |
 | Claude Code | `@agentclientprotocol/claude-agent-acp@0.70.0` |
 | Codex | `@agentclientprotocol/codex-acp@2.10.0` |
