@@ -1,6 +1,7 @@
 defmodule Jido.Harness.ACPProviderTest do
   use ExUnit.Case, async: false
 
+  alias Jido.Harness.Adapters.AntigravityNative
   alias Jido.Harness.Run
   alias Jido.Harness.Session
   alias Jido.Harness.SessionAdapters.ACPTransport
@@ -140,7 +141,7 @@ defmodule Jido.Harness.ACPProviderTest do
 
   test "native Antigravity readiness rejects a CLI without ACP support" do
     assert {:ok, %{installed: true, compatible: false, error: {:incompatible_cli, _}}} =
-             Jido.Harness.Adapters.AntigravityNative.status(%{cli_path: System.find_executable("echo")})
+             AntigravityNative.status(%{cli_path: System.find_executable("echo")})
   end
 
   test "Codex isolation controls preserve writable finite runs" do
