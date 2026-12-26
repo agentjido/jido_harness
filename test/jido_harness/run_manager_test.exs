@@ -5,6 +5,7 @@ defmodule Jido.Harness.RunManagerTest do
   import Jido.Harness.TestHelpers
   alias Jido.Harness.ProviderStatus
   alias Jido.Harness.Run
+  alias Jido.Harness.Session
   alias Jido.Harness.{Signal, SignalFactory}
 
   setup context do
@@ -406,11 +407,11 @@ defmodule Jido.Harness.RunManagerTest do
     end)
 
     assert {:ok, %{status: :completed, run_id: run_id}} = Jido.Harness.run(:test, "fixture", await_timeout: 5_000)
-    assert {:ok, session_id} = Jido.Harness.Session.start(:test)
-    assert :ok = Jido.Harness.Session.close(session_id)
+    assert {:ok, session_id} = Session.start(:test)
+    assert :ok = Session.close(session_id)
 
     assert eventually(fn ->
-             match?({:ok, %{finished_at: at}} when is_binary(at), Jido.Harness.Session.info(session_id))
+             match?({:ok, %{finished_at: at}} when is_binary(at), Session.info(session_id))
            end)
 
     assert {:ok, finished} = Jido.Harness.Process.start(%{executable: "/bin/sleep", argv: ["0"]})
@@ -422,14 +423,14 @@ defmodule Jido.Harness.RunManagerTest do
     sweep()
 
     assert {:ok, _info} = Run.info(run_id)
-    assert {:ok, _info} = Jido.Harness.Session.info(session_id)
+    assert {:ok, _info} = Session.info(session_id)
     assert {:ok, _info} = Jido.Harness.Process.info(finished)
 
     Application.put_env(:jido_harness, :process_manager, Map.put(config, :terminal_ttl_ms, 0))
     sweep()
 
     assert eventually(fn -> Run.info(run_id) == {:error, :not_found} end)
-    assert eventually(fn -> Jido.Harness.Session.info(session_id) == {:error, :not_found} end)
+    assert eventually(fn -> Session.info(session_id) == {:error, :not_found} end)
     assert eventually(fn -> Jido.Harness.Process.info(finished) == {:error, :not_found} end)
     assert {:ok, %{state: :running}} = Jido.Harness.Process.info(running)
   end
