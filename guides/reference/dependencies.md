@@ -72,6 +72,32 @@ The ACP-only dependency removes the former MCP HTTP dependency tree, including
 Cowboy, Cowlib, Plug and JOSE. The Cowlib audit exceptions have been removed.
 Run `mix hex.audit` before release and review any new advisories.
 
+`mix hex.audit` does not cover the [separate ACP packages](../providers.md#separate-acp-packages).
+Resolve those pins in an empty directory and run `npm audit` when a pin changes.
+
+### zod advisory in ACP packages
+
+[GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+affects zod before 4.6.6: validation of an oversized constrained collection
+can exhaust memory. No zod 3 release corrects it.
+
+The Amp profile pins `amp-acp@0.14.0`, the first release whose Amp SDK
+requires zod 4.6.6 or later. Releases 0.9.0 through 0.13.0 resolve zod 3.
+Compared with 0.9.0, this release:
+
+- fails the turn when Amp reports an execution error, where 0.9.0 completed
+  the turn with the error as text;
+- rejects a session whose MCP server entries do not match the ACP schema.
+  A stdio entry needs `name`, `command`, `args`, and an `env` list;
+- runs turns in a long-lived Amp CLI process and requires a CLI that accepts
+  `--stream-json-input` and `--stream-json-thinking`;
+- reports context usage as `used` and `size`.
+
+`pi-acp` requires zod `^3.25.0` in every release through 0.0.36, so the Pi
+profile still resolves an affected zod and no pin corrects it. The exposure
+remains until pi-acp requires zod 4.6.6 or later. Recheck with `npm audit`
+before changing that pin.
+
 ## Dependency changes
 
 The native Antigravity profile runs `agy acp --stdio` directly.

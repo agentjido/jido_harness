@@ -14,7 +14,7 @@ defmodule Jido.Harness.Adapters.Amp do
       docs_url: "https://ampcode.com/manual",
       capabilities: %Capabilities{streaming?: true, usage?: true},
       acp_agent:
-        ACPAgentSpec.adapter("amp-acp", "amp-acp@0.9.0", %{
+        ACPAgentSpec.adapter("amp-acp", "amp-acp@0.14.0", %{
           maturity: :experimental,
           capabilities: %{load_session: false, multimodal: true, usage: true},
           turn_options: [:attachments, :content]
