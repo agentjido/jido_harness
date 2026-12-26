@@ -1,39 +1,73 @@
 # Run with: mix run bench/replay_store.exs
 # No provider process, credentials, or external service is used.
+Code.require_file("replay_store_break_even.exs", __DIR__)
+
 defmodule ReplayStoreBench do
   alias Jido.Harness.Buffer
-  alias Jido.Harness.ReplayStore.{ETS, Memory}
+  alias Jido.Harness.ReplayStore.{ETS, File, Memory}
+  alias ReplayStoreBench.BreakEven
+
+  @stores [Buffer, Memory, ETS, File]
+  @timed [:append, :tail_read, :empty_read, :cleanup]
 
   def run do
-    count = positive_env("HARNESS_STORE_RECORDS", 16_000)
-    reads = positive_env("HARNESS_STORE_READS", 1_000)
-    budget = positive_env("HARNESS_STORE_BYTES", 4_194_304)
+    config = %{
+      count: positive_env("HARNESS_STORE_RECORDS", 16_000),
+      reads: positive_env("HARNESS_STORE_READS", 1_000),
+      budget: positive_env("HARNESS_STORE_BYTES", 4_194_304),
+      runs: positive_env("HARNESS_STORE_RUNS", 3),
+      dir: Path.join(System.tmp_dir!(), "jido_harness_bench_#{System.unique_integer([:positive])}")
+    }
 
-    IO.puts(
-      Jason.encode!(%{
-        environment: %{
-          otp: System.otp_release(),
-          elixir: System.version(),
-          schedulers: System.schedulers_online(),
-          word_size: :erlang.system_info(:wordsize)
-        }
+    print(%{
+      environment: %{
+        revision: revision(),
+        otp: System.otp_release(),
+        elixir: System.version(),
+        schedulers: System.schedulers_online(),
+        word_size: :erlang.system_info(:wordsize),
+        warmup_runs: 1,
+        measured_runs: config.runs
+      }
+    })
+
+    results =
+      for resources <- [1, 32], bytes <- [256, 4_096], module <- @stores, into: %{} do
+        # Each scenario runs once to warm code and allocators, then `runs` times with new owners.
+        [_warmup | measured] = for _ <- 0..config.runs, do: scenario(module, resources, bytes, config)
+        result = summarize(module, resources, bytes, config, measured)
+        print(result)
+        {{resources, bytes, module}, result}
+      end
+
+    for bytes <- [256, 4_096],
+        {baseline, candidate} <- [{Buffer, Memory}, {Buffer, ETS}, {Buffer, File}, {File, Memory}, {File, ETS}],
+        read <- [:tail_read, :empty_read] do
+      b = results[{1, bytes, baseline}]
+      c = results[{1, bytes, candidate}]
+
+      print(%{
+        break_even: %{baseline: inspect(baseline), candidate: inspect(candidate), payload_bytes: bytes, read: read},
+        reads_per_1000_appends: format(BreakEven.reads_per_1000_appends(input(b, read), input(c, read)))
       })
-    )
+    end
 
-    # Warm shared code before measurements; each measured resource still has a new owner.
-    for module <- [Buffer, Memory, ETS] do
-      {pid, ref} = spawn_worker(module, 200, 100, 256, budget)
+    Elixir.File.rm_rf!(config.dir)
+  end
 
-      receive do
-        {^pid, :ready, _} -> :ok
-      end
+  defp scenario(module, resources, bytes, config) do
+    per_owner = max(div(config.count, resources), 100)
+    before_vm = :erlang.memory(:total)
+    workers = for _ <- 1..resources, do: spawn_worker(module, per_owner, config, bytes)
+    collect(workers, :opened)
 
-      send(pid, :cleanup)
+    timings = for phase <- [:append, :tail_read, :empty_read], into: %{}, do: {phase, phase(workers, phase)}
+    retained = phase(workers, :snapshot)
+    during_vm = :erlang.memory(:total)
+    cleanup = phase(workers, :cleanup)
+    after_vm = :erlang.memory(:total)
 
-      receive do
-        {^pid, :clean, _} -> :ok
-      end
-
+    for {pid, ref} <- workers do
       send(pid, :stop)
 
       receive do
@@ -41,135 +75,96 @@ defmodule ReplayStoreBench do
       end
     end
 
-    for resources <- [1, 32], bytes <- [256, 4_096], module <- [Buffer, Memory, ETS] do
-      count_per_resource = max(div(count, resources), 100)
-      before_vm = :erlang.memory(:total)
-      workers = for _ <- 1..resources, do: spawn_worker(module, count_per_resource, reads, bytes, budget)
+    Map.merge(timings, %{
+      records: per_owner,
+      retained: retained.stats,
+      cleanup: cleanup,
+      vm: %{before: before_vm, retained: during_vm, after_cleanup: after_vm}
+    })
+  end
 
-      measurements =
-        Enum.map(workers, fn {pid, ref} ->
-          receive do
-            {^pid, :ready, stats} -> {pid, ref, stats}
-          after
-            120_000 -> raise "benchmark timed out"
-          end
-        end)
+  # Starts one phase in every owner at once. Elapsed is the wall time until the
+  # last owner finishes; worker time is each owner's own time, summed.
+  defp phase(workers, name) do
+    started = System.monotonic_time(:microsecond)
+    for {pid, _} <- workers, do: send(pid, name)
+    stats = collect(workers, name)
+    %{elapsed_us: System.monotonic_time(:microsecond) - started, stats: stats}
+  end
 
-      during_vm = :erlang.memory(:total)
-      for {pid, _, _} <- measurements, do: send(pid, :cleanup)
-
-      cleanup =
-        Enum.map(measurements, fn {pid, _ref, _} ->
-          receive do
-            {^pid, :clean, stats} -> stats
-          after
-            10_000 -> raise "cleanup timed out"
-          end
-        end)
-
-      after_vm = :erlang.memory(:total)
-
-      for {pid, ref, _} <- measurements do
-        send(pid, :stop)
-
-        receive do
-          {:DOWN, ^ref, :process, ^pid, :normal} -> :ok
-        end
+  defp collect(workers, name) do
+    for {pid, _} <- workers do
+      receive do
+        {^pid, ^name, stats} -> stats
+      after
+        300_000 -> raise "#{name} timed out"
       end
-
-      stats = Enum.map(measurements, &elem(&1, 2))
-
-      IO.puts(
-        Jason.encode!(%{
-          adapter: inspect(module),
-          resources: resources,
-          payload_bytes: bytes,
-          records_per_resource: count_per_resource,
-          reads_per_resource: reads,
-          logical_limit_per_resource: budget,
-          append_us_sum: sum(stats, :append_us),
-          append_reductions: sum(stats, :append_reductions),
-          tail_read_us_sum: sum(stats, :tail_read_us),
-          tail_read_reductions: sum(stats, :tail_read_reductions),
-          empty_read_us_sum: sum(stats, :empty_read_us),
-          empty_read_reductions: sum(stats, :empty_read_reductions),
-          retained_signals: sum(stats, :retained_signals),
-          logical_bytes: sum(stats, :logical_bytes),
-          process_memory_bytes: sum(stats, :process_memory_bytes),
-          ets_memory_bytes: sum(stats, :ets_memory_bytes),
-          cleanup_process_memory_bytes: sum(cleanup, :process_memory_bytes),
-          cleanup_ets_memory_bytes: sum(cleanup, :ets_memory_bytes),
-          max_queue_length: stats |> Enum.map(& &1.queue_length) |> Enum.max(),
-          vm_before_bytes: before_vm,
-          vm_retained_bytes: during_vm,
-          vm_after_cleanup_bytes: after_vm
-        })
-      )
     end
   end
 
-  defp spawn_worker(module, count, reads, bytes, budget) do
+  defp spawn_worker(module, count, config, bytes) do
     parent = self()
 
     spawn_monitor(fn ->
-      handle = open(module, budget)
-      payload = String.duplicate("x", bytes)
-
-      {append, handle} =
-        measure(fn ->
-          Enum.reduce(1..count, handle, fn n, handle ->
-            record = %{"sequence" => n, "format_version" => 1, "payload" => payload}
-            append(module, handle, record)
-          end)
-        end)
-
-      {tail, _} =
-        measure(fn ->
-          for n <- 1..reads do
-            cursor = count - rem(n, min(count, 100)) - 1
-            read(module, handle, cursor)
-          end
-        end)
-
-      {empty, _} = measure(fn -> for _ <- 1..reads, do: read(module, handle, count) end)
-      :erlang.garbage_collect()
-
-      stats = %{
-        append_us: append.us,
-        append_reductions: append.reductions,
-        tail_read_us: tail.us,
-        tail_read_reductions: tail.reductions,
-        empty_read_us: empty.us,
-        empty_read_reductions: empty.reductions
-      }
-
-      retained(parent, module, handle, stats)
+      handle = open(module, config)
+      send(parent, {self(), :opened, %{}})
+      loop(parent, module, handle, count, config.reads, String.duplicate("x", bytes))
     end)
   end
 
-  defp retained(parent, module, handle, stats) do
-    :erlang.garbage_collect()
-    send(parent, {self(), :ready, Map.merge(stats, memory(module, handle))})
-
+  defp loop(parent, module, handle, count, reads, payload) do
     receive do
+      :append ->
+        {stats, handle} =
+          measure(fn ->
+            Enum.reduce(1..count, handle, fn n, handle ->
+              append(module, handle, %{"sequence" => n, "format_version" => 1, "payload" => payload})
+            end)
+          end)
+
+        reply(parent, :append, stats, module, handle, count, reads, payload)
+
+      :tail_read ->
+        {stats, _} =
+          measure(fn -> for n <- 1..reads, do: read(module, handle, count - rem(n, min(count, 100)) - 1) end)
+
+        reply(parent, :tail_read, stats, module, handle, count, reads, payload)
+
+      :empty_read ->
+        {stats, _} = measure(fn -> for _ <- 1..reads, do: read(module, handle, count) end)
+        reply(parent, :empty_read, stats, module, handle, count, reads, payload)
+
+      :snapshot ->
+        :erlang.garbage_collect()
+        reply(parent, :snapshot, memory(module, handle), module, handle, count, reads, payload)
+
       :cleanup ->
-        if module != Buffer, do: module.delete(handle)
-        cleaned(parent)
+        directory = if module == File, do: module.info(handle).directory
+        {stats, _} = measure(fn -> if module != Buffer, do: :ok = module.delete(handle) end)
+        cleaned(parent, stats, directory)
     end
   end
 
-  defp cleaned(parent) do
+  # The handle is out of scope here, so garbage collection can release it.
+  defp cleaned(parent, stats, directory) do
     :erlang.garbage_collect()
 
-    send(
-      parent,
-      {self(), :clean,
-       %{process_memory_bytes: elem(Process.info(self(), :memory), 1), ets_memory_bytes: owned_ets_bytes()}}
-    )
+    memory = %{
+      process_memory_bytes: elem(Process.info(self(), :memory), 1),
+      ets_memory_bytes: owned_ets_bytes(),
+      disk_bytes: if(directory && Elixir.File.exists?(directory), do: disk_bytes(directory), else: 0)
+    }
+
+    send(parent, {self(), :cleanup, Map.merge(stats, memory)})
 
     receive do
       :stop -> :ok
     end
+  end
+
+  defp reply(parent, name, stats, module, handle, count, reads, payload) do
+    send(parent, {self(), name, stats})
+    loop(parent, module, handle, count, reads, payload)
   end
 
   defp owned_ets_bytes do
@@ -178,11 +173,26 @@ defmodule ReplayStoreBench do
     |> Enum.reduce(0, fn table, total -> total + :ets.info(table, :memory) * :erlang.system_info(:wordsize) end)
   end
 
-  defp open(Buffer, budget), do: Buffer.new(budget)
+  defp open(Buffer, config), do: Buffer.new(config.budget)
 
-  defp open(module, budget) do
+  defp open(File, config) do
+    # Keep the default ratio of 32 segments per disk budget (8 MiB of 256 MiB).
+    options = %{
+      journal_dir: config.dir,
+      disk_limit_bytes: config.budget,
+      segment_bytes: max(div(config.budget, 32), 1),
+      max_signals: 100_000
+    }
+
     {:ok, handle} =
-      module.open(%{kind: :run, id: "bench", format_version: 2}, %{max_bytes: budget, max_signals: 100_000})
+      File.open(%{kind: :run, id: "bench-#{System.unique_integer([:positive])}", format_version: 2}, options)
+
+    handle
+  end
+
+  defp open(module, config) do
+    {:ok, handle} =
+      module.open(%{kind: :run, id: "bench", format_version: 2}, %{max_bytes: config.budget, max_signals: 100_000})
 
     handle
   end
@@ -198,24 +208,39 @@ defmodule ReplayStoreBench do
   defp read(Buffer, handle, cursor),
     do: handle |> Buffer.signals() |> Enum.filter(&(&1["sequence"] > cursor)) |> Enum.take(1)
 
-  defp read(module, handle, cursor), do: module.read(handle, cursor, %{max_signals: 1, max_bytes: 1_048_576})
+  defp read(module, handle, cursor) do
+    {:ok, page, _handle} = module.read(handle, cursor, %{max_signals: 1, max_bytes: 1_048_576})
+    page.records
+  end
+
+  defp memory(Buffer, handle) do
+    %{
+      retained_signals: length(Buffer.signals(handle)),
+      logical_bytes: handle.bytes,
+      ets_memory_bytes: 0,
+      disk_bytes: 0,
+      process_memory_bytes: elem(Process.info(self(), :memory), 1)
+    }
+  end
 
   defp memory(module, handle) do
-    {signals, bytes} =
-      if module == Buffer,
-        do: {length(Buffer.signals(handle)), handle.bytes},
-        else: {module.info(handle).retained_signals, module.info(handle).retained_bytes}
-
-    :erlang.garbage_collect()
-    ets = if module == ETS, do: :ets.info(handle.data, :memory) * :erlang.system_info(:wordsize), else: 0
+    info = module.info(handle)
 
     %{
-      retained_signals: signals,
-      logical_bytes: bytes,
-      ets_memory_bytes: ets,
-      process_memory_bytes: elem(Process.info(self(), :memory), 1),
-      queue_length: elem(Process.info(self(), :message_queue_len), 1)
+      retained_signals: info.retained_signals,
+      logical_bytes: info.retained_bytes,
+      ets_memory_bytes:
+        if(module == ETS, do: :ets.info(handle.data, :memory) * :erlang.system_info(:wordsize), else: 0),
+      disk_bytes: disk_bytes(info[:directory]),
+      process_memory_bytes: elem(Process.info(self(), :memory), 1)
     }
+  end
+
+  defp disk_bytes(nil), do: 0
+
+  defp disk_bytes(directory) do
+    Path.wildcard(Path.join(directory, "*"), match_dot: true)
+    |> Enum.reduce(0, fn path, total -> total + Elixir.File.stat!(path).size end)
   end
 
   defp measure(fun) do
@@ -225,6 +250,74 @@ defmodule ReplayStoreBench do
     {%{us: us, reductions: after_count - before}, result}
   end
 
+  defp summarize(module, resources, bytes, config, runs) do
+    timings =
+      for phase <- @timed, into: %{} do
+        {phase,
+         %{
+           worker_us_sum: spread(runs, &sum(phase_stats(&1, phase), :us)),
+           elapsed_us: spread(runs, &phase_elapsed(&1, phase)),
+           reductions_sum: spread(runs, &sum(phase_stats(&1, phase), :reductions))
+         }}
+      end
+
+    retained = fn key -> runs |> Enum.map(&sum(&1.retained, key)) |> BreakEven.median() |> round() end
+    cleaned = fn key -> runs |> Enum.map(&sum(&1.cleanup.stats, key)) |> BreakEven.median() |> round() end
+
+    Map.merge(timings, %{
+      adapter: inspect(module),
+      resources: resources,
+      payload_bytes: bytes,
+      records_per_resource: hd(runs).records,
+      reads_per_resource: config.reads,
+      logical_limit_per_resource: config.budget,
+      retained_signals: retained.(:retained_signals),
+      retained_signals_per_run: Enum.map(runs, &sum(&1.retained, :retained_signals)),
+      logical_bytes: retained.(:logical_bytes),
+      process_memory_bytes: retained.(:process_memory_bytes),
+      ets_memory_bytes: retained.(:ets_memory_bytes),
+      disk_bytes: retained.(:disk_bytes),
+      cleanup_process_memory_bytes: cleaned.(:process_memory_bytes),
+      cleanup_ets_memory_bytes: cleaned.(:ets_memory_bytes),
+      vm_retained_bytes: runs |> Enum.map(& &1.vm.retained) |> BreakEven.median() |> round(),
+      vm_after_cleanup_bytes: runs |> Enum.map(& &1.vm.after_cleanup) |> BreakEven.median() |> round()
+    })
+  end
+
+  defp phase_stats(run, :cleanup), do: run.cleanup.stats
+  defp phase_stats(run, phase), do: run[phase].stats
+  defp phase_elapsed(run, :cleanup), do: run.cleanup.elapsed_us
+  defp phase_elapsed(run, phase), do: run[phase].elapsed_us
+
+  defp spread(runs, fun) do
+    values = Enum.map(runs, fun)
+    %{median: BreakEven.median(values), min: Enum.min(values), max: Enum.max(values), runs: values}
+  end
+
+  defp input(result, read) do
+    %{
+      resources: result.resources,
+      records: result.records_per_resource,
+      reads: result.reads_per_resource,
+      retained_signals: result.retained_signals,
+      append_us: result.append.worker_us_sum.runs,
+      read_us: result[read].worker_us_sum.runs
+    }
+  end
+
+  defp format({:ok, value}), do: Float.round(value, 1)
+  defp format({:error, reason}), do: "invalid: #{reason}"
+
+  defp revision do
+    case System.cmd("git", ["rev-parse", "--short=12", "HEAD"], stderr_to_stdout: true) do
+      {sha, 0} -> String.trim(sha)
+      _ -> "unknown"
+    end
+  rescue
+    ErlangError -> "unknown"
+  end
+
+  defp print(map), do: IO.puts(Jason.encode!(map))
   defp sum(stats, key), do: Enum.reduce(stats, 0, &(&1[key] + &2))
 
   defp positive_env(name, default) do
