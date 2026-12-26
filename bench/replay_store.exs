@@ -279,6 +279,7 @@ defmodule ReplayStoreBench do
       disk_bytes: retained.(:disk_bytes),
       cleanup_process_memory_bytes: cleaned.(:process_memory_bytes),
       cleanup_ets_memory_bytes: cleaned.(:ets_memory_bytes),
+      cleanup_disk_bytes: cleaned.(:disk_bytes),
       vm_retained_bytes: runs |> Enum.map(& &1.vm.retained) |> BreakEven.median() |> round(),
       vm_after_cleanup_bytes: runs |> Enum.map(& &1.vm.after_cleanup) |> BreakEven.median() |> round()
     })
