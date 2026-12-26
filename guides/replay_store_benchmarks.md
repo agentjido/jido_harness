@@ -28,11 +28,11 @@ mix run bench/replay_store.exs
 HARNESS_STORE_RECORDS=1000 mix run bench/replay_store.exs
 ```
 
-The stores are the ones current code can select. `ReplayStore.File` is the
-default for process, run, and session replay. `ReplayStore.Memory` is the
-opt-in worker tree and also every resource's sanitized fallback.
-`ReplayStore.ETS` is opt-in. The queue (`Jido.Harness.Buffer`) is the
-historical control: it is the original replay path, still used for the live
+The benchmark covers every store current code can select and one historical
+control. `ReplayStore.File` is the default for process, run, and session
+replay. `ReplayStore.Memory` is the opt-in worker tree and also every
+resource's sanitized fallback. `ReplayStore.ETS` is opt-in. The internal queue
+buffer is the control: it is the original replay path, still used for the live
 Signal buffer, and its reads filter the whole retained queue.
 
 Each owner process appends records with a 4 MiB logical budget, then performs
