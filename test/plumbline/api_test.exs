@@ -179,6 +179,9 @@ defmodule Jido.Harness.PublicAPITest do
   public_api Jido.Harness.Adapters.Antigravity do
   end
 
+  public_api Jido.Harness.Adapters.AntigravityNative do
+  end
+
   public_api Jido.Harness.Adapters.Claude do
   end
 

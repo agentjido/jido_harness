@@ -92,7 +92,7 @@ results. See [Choose an API](guides/overview.md#choose-an-api).
 
 ## Providers
 
-Built-in adapters cover Amp, Antigravity CLI (experimental), Claude Code, Codex,
+Built-in adapters cover Amp, Antigravity CLI (native and wrapper, experimental), Claude Code, Codex,
 Cursor CLI, Gemini CLI, Grok, Kimi Code, Oh My Pi (experimental), OpenCode, Pi, and Z.AI. Options and capabilities differ between
 providers. Unsupported options return an error.
 

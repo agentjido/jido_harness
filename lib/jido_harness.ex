@@ -5,7 +5,7 @@ defmodule Jido.Harness do
   Jido.Harness runs coding-agent CLIs through one ACP interface and translates
   ACP activity into validated Elixir requests, ordered native Signals, terminal
   results, readiness information, capabilities, and errors. Built-in adapters
-  cover Amp, Antigravity CLI (experimental), Claude Code, Codex, Cursor CLI,
+  cover Amp, Antigravity CLI (native and wrapper, experimental), Claude Code, Codex, Cursor CLI,
   Gemini CLI, Grok, Kimi Code, Oh My Pi (experimental), OpenCode, Pi, and Z.AI.
 
   `run/3` is the simplest entry point. It starts one supervised finite run,

@@ -19,6 +19,7 @@ defmodule Jido.Harness.MixProject do
      [
        "guides/runs.md",
        "guides/interactive_sessions.md",
+       "guides/recipes/turn_recovery.md",
        "guides/amp_orbs.md",
        "guides/managed_processes.md",
        "guides/recipes/policy_jobs.md"
@@ -134,6 +135,7 @@ defmodule Jido.Harness.MixProject do
           "Built-in adapters": [
             Jido.Harness.Adapters.Amp,
             Jido.Harness.Adapters.Antigravity,
+            Jido.Harness.Adapters.AntigravityNative,
             Jido.Harness.Adapters.Claude,
             Jido.Harness.Adapters.Codex,
             Jido.Harness.Adapters.Cursor,
