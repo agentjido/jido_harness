@@ -74,7 +74,8 @@ Run `mix hex.audit` before release and review any new advisories.
 
 ## Dependency changes
 
-Antigravity uses the `@simonepri/refined-antigravity-acp@1.6.3`
+The native Antigravity profile runs `agy acp --stdio` directly.
+The Antigravity wrapper uses the `@simonepri/refined-antigravity-acp@1.6.3`
 Node package. Its supervisor converts a known server panic to `end_turn`.
 The bundled module at `priv/acp/antigravity.mjs` changes that response to an
 ACP error before Harness receives it. The installed Node package stays

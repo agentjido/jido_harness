@@ -11,6 +11,13 @@ Jido 3 package that replaces `jido_signal`, `jido_action` and `jido_ai`. Remove
 any direct `jido_signal` dependency: it defines the same `Jido.Signal` modules.
 Harness uses only `Jido.Signal` and `Jido.Signal.Codec` from `jido`.
 
+## Jido Agent integration
+
+Version 3 omits the optional `Jido.Harness.Plugin`. Remove it from the Agent
+declaration. Use [interactive sessions](../interactive_sessions.md) to start
+and close each conversation in the host application. Save the session ID and
+turn ID to [recover an accepted turn](../recipes/turn_recovery.md).
+
 ## Native primitives
 
 | V2 | V3 |

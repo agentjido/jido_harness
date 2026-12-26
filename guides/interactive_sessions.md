@@ -62,7 +62,9 @@ and `fork_session_id`.
 ```
 
 `send_message/3` requires an idle session. The accepted `turn_id` remains
-stable across Signal streaming and later lookup.
+stable across Signal streaming and later lookup. Save both IDs before you
+wait. If the wait times out, [recover the accepted turn](recipes/turn_recovery.md).
+Sending the prompt again can repeat the work.
 
 ## Queue follow-up turns
 
@@ -93,7 +95,7 @@ harness limits. Each value must be a positive integer.
 | `max_pending_approvals` | 128 | Maximum pending approval requests |
 
 The oldest completed results expire when either result limit is reached.
-Later `turn_result/2` and `await/3` calls return `{:error, :not_found}` for an
+Later `Session.await/3` calls return `{:error, :not_found}` for an
 expired turn. Callers already waiting for that turn receive its result. A
 single result larger than `max_result_bytes` is delivered to current waiters
 and is then discarded. Journal Signal retention is separate from result
@@ -120,12 +122,14 @@ and output Signals in one ordered sequence.
 ## Interrupt an active turn
 
 ```elixir
-:ok = Jido.Harness.Session.interrupt(session_id, :active)
+:ok = Jido.Harness.Session.interrupt(session_id, turn_id)
+{:ok, turn} = Jido.Harness.Session.await(session_id, turn_id, 5_000)
+turn.status
 ```
 
-Interrupt ends the active turn while preserving a healthy session when the
-ACP agent supports it. The turn receives one `:turn_interrupted` terminal
-Signal.
+Use the saved turn ID to avoid interrupting a later turn. A successful
+interrupt produces one `jido.harness.turn.interrupted` Signal and leaves
+a healthy session available.
 
 ## Steering, approvals, and configuration
 

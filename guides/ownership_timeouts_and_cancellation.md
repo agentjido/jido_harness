@@ -62,11 +62,13 @@ available until pruning.
 ## Turn interruption
 
 ```elixir
-:ok = Jido.Harness.Session.interrupt(session_id, :active)
+:ok = Jido.Harness.Session.interrupt(session_id, turn_id)
 ```
 
-Interrupt ends one active turn and preserves the session when supported. The
-turn receives `:turn_interrupted`; the session can accept later input.
+Interrupt ends one active turn and preserves the session when supported.
+After an await timeout, use the saved turn ID. The [turn recovery
+recipe](recipes/turn_recovery.md) shows how to wait again or interrupt that
+turn and check its final status.
 
 ## Session close and kill
 

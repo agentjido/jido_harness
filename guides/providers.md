@@ -1,6 +1,6 @@
 # Providers and capabilities
 
-Harness includes twelve provider profiles. Every run and session uses ACP through
+Harness includes thirteen provider profiles. Every run and session uses ACP through
 Arbor ACP. ACP can be part of the base CLI or a separate adapter program.
 
 Remote Amp Orb control is a separate interface. It uses the Amp CLI without
@@ -15,6 +15,7 @@ describe the selected Harness profile, not every feature of the base CLI.
 | --- | --- | --- | --- | --- | --- |
 | Amp | `:amp` | `amp` | `amp-acp` | adapter | experimental |
 | Antigravity CLI | `:antigravity` | `agy` | `refined-antigravity-acp` | adapter | experimental |
+| Antigravity CLI (native) | `:antigravity_native` | `agy` | `agy acp --stdio` | native | experimental |
 | Claude Code | `:claude` | `claude` | `claude-agent-acp` | adapter | stable |
 | Codex | `:codex` | `codex` | `codex-acp` | adapter | stable |
 | Cursor CLI | `:cursor` | `cursor-agent` | `cursor-agent acp` | native | experimental |
@@ -46,12 +47,26 @@ the selected model supports. `nil` leaves thinking unchanged; `:auto` explicitly
 switches back to automatic thinking. Harness applies a model change before the
 thinking level, so the level is checked against the new model.
 
-### Antigravity setup
+### Native Antigravity setup
 
-Antigravity's `agy` CLI exposes no ACP mode, so this profile runs the
-`refined-antigravity-acp` adapter, which drives Google's official
-`agy_acp_server` binary. Two setup steps are required beyond installing the
-adapter package.
+Use `:antigravity_native` with a CLI that supports `agy acp`. Sign in with
+`agy` first. Harness starts `agy acp --stdio` with the CLI's existing credentials.
+Use `mix jido_harness.check --providers antigravity_native --strict` to check
+the installed CLI and its ACP command. This check reports cached authentication
+as unknown. See the [Antigravity ACP guide](https://antigravity.google/docs/ide/extensions/acp/).
+
+Use the model choices from the session's `configOptions`. Harness exposes
+them in the `acp_session_configuration` provider message Signal. Later configuration updates
+can change the available options. For Gemini 4 Neon, pass
+`model: "gemini-4-neon", reasoning_effort: :xhigh` to select Extra reasoning.
+For Orchestrator (Neon), use `model: "gemini-pro-orchestrator-neon"` when it
+appears in the session's choices. Antigravity manages its planner and executor.
+
+### Antigravity wrapper setup
+
+The `:antigravity` profile runs `refined-antigravity-acp`, which drives
+Google's standalone `agy_acp_server` binary. Two setup steps are required
+after installing the adapter package.
 
 First, provision the ACP server binary with the adapter's setup command. Read
 and accept the Google Antigravity Terms of Service when it prompts:
@@ -95,7 +110,7 @@ community maintained, so this profile is experimental. See the
 Harness includes a crash guard for the wrapper supervisor. The wrapper can
 otherwise report a server panic as a successful turn. The guard changes that
 response to an ACP error and preserves the wrapper's recovery state. It is
-loaded only for Antigravity through `NODE_OPTIONS`, which retains explicit
+loaded only for the wrapper through `NODE_OPTIONS`, which retains explicit
 request values over provider configuration and the ambient environment.
 Other Node packages inherit the module but receive no patch. A wrapper whose
 supervisor no longer matches the patched method fails at startup. Recheck the
