@@ -5,6 +5,7 @@ defmodule Jido.Harness.RunManagerTest do
   import Jido.Harness.TestHelpers
   alias Jido.Harness.ProviderStatus
   alias Jido.Harness.Run
+  alias Jido.Harness.Session
   alias Jido.Harness.{Signal, SignalFactory}
 
   setup context do
@@ -393,6 +394,51 @@ defmodule Jido.Harness.RunManagerTest do
 
     assert {:error, %Jido.Harness.Error{message: "options must be a keyword list"}} =
              Run.replay("missing", %{cursor: 0})
+  end
+
+  test "the retention sweep prunes expired terminal records and keeps active ones" do
+    original = Application.get_env(:jido_harness, :process_manager)
+    config = Map.new(original || %{})
+
+    on_exit(fn ->
+      if original,
+        do: Application.put_env(:jido_harness, :process_manager, original),
+        else: Application.delete_env(:jido_harness, :process_manager)
+    end)
+
+    assert {:ok, %{status: :completed, run_id: run_id}} = Jido.Harness.run(:test, "fixture", await_timeout: 5_000)
+    assert {:ok, session_id} = Session.start(:test)
+    assert :ok = Session.close(session_id)
+
+    assert eventually(fn ->
+             match?({:ok, %{finished_at: at}} when is_binary(at), Session.info(session_id))
+           end)
+
+    assert {:ok, finished} = Jido.Harness.Process.start(%{executable: "/bin/sleep", argv: ["0"]})
+    assert {:ok, %{state: :exited}} = Jido.Harness.Process.await(finished, 2_000)
+    assert {:ok, running} = Jido.Harness.Process.start(%{executable: "/bin/sleep", argv: ["20"]})
+    on_exit(fn -> Jido.Harness.Process.cancel(running) end)
+
+    Application.put_env(:jido_harness, :process_manager, Map.put(config, :terminal_ttl_ms, 60_000))
+    sweep()
+
+    assert {:ok, _info} = Run.info(run_id)
+    assert {:ok, _info} = Session.info(session_id)
+    assert {:ok, _info} = Jido.Harness.Process.info(finished)
+
+    Application.put_env(:jido_harness, :process_manager, Map.put(config, :terminal_ttl_ms, 0))
+    sweep()
+
+    assert eventually(fn -> Run.info(run_id) == {:error, :not_found} end)
+    assert eventually(fn -> Session.info(session_id) == {:error, :not_found} end)
+    assert eventually(fn -> Jido.Harness.Process.info(finished) == {:error, :not_found} end)
+    assert {:ok, %{state: :running}} = Jido.Harness.Process.info(running)
+  end
+
+  defp sweep do
+    send(Jido.Harness.Retention, :sweep)
+    # A synchronous call returns only after the sweep message was handled.
+    :sys.get_state(Jido.Harness.Retention)
   end
 
   defp start_waiting_run do
