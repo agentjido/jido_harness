@@ -121,10 +121,12 @@ The default profile is `contract`. Unavailable providers can be skipped
 unless strict mode is enabled. Resume and other optional checks still depend
 on the selected profile's capabilities.
 
-The manual live-integration workflow currently exposes `smoke`, `contract`,
-and `lifecycle` for its configured provider matrix. Use the command above for
-`interactive` or `soak` and for providers outside that matrix. The workflow
-installs the base CLI and its required ACP entry point.
+The manual **Live provider integration** workflow requires a `provider`.
+Choose one provider (for example, `amp`) to run one job. Choose `all` only
+when authorized to run all eight providers. The workflow offers `smoke`
+(default), `contract`, and `lifecycle` and installs each selected provider's
+base CLI and required ACP entry point. Use the command above for `interactive`
+or `soak` and for providers outside the workflow matrix.
 
 ## Live session soak
 

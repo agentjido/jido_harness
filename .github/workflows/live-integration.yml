@@ -12,6 +12,11 @@ on:
           - smoke
           - contract
           - lifecycle
+      provider:
+        description: Provider to run, or all for all eight providers
+        required: true
+        type: choice
+        options: [amp, claude, codex, gemini, kimi, opencode, grok, zai, all]
 
 permissions:
   contents: read
@@ -24,15 +29,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - provider: amp
-          - provider: claude
-          - provider: codex
-          - provider: gemini
-          - provider: kimi
-          - provider: opencode
-          - provider: grok
-          - provider: zai
+        provider: >-
+          ${{ fromJSON(inputs.provider == 'all'
+            && '["amp","claude","codex","gemini","kimi","opencode","grok","zai"]'
+            || format('[{0}]', toJSON(inputs.provider))) }}
     env:
       JIDO_HARNESS_INTEGRATION_PROFILE: ${{ inputs.profile }}
       JIDO_HARNESS_INTEGRATION_PROVIDERS: ${{ matrix.provider }}
