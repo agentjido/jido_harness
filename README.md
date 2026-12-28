@@ -427,7 +427,7 @@ Build:
 
 - [Runs](https://github.com/agentjido/jido_harness/blob/d9c62ec/guides/runs.md), [Interactive sessions](https://github.com/agentjido/jido_harness/blob/d9c62ec/guides/interactive_sessions.md), and [Managed processes](https://github.com/agentjido/jido_harness/blob/d9c62ec/guides/managed_processes.md): each resource's full lifecycle.
 - [Approval-policy jobs](https://github.com/agentjido/jido_harness/blob/d9c62ec/guides/recipes/policy_jobs.md): decide each permission request in your own code.
-- [Livebooks](https://github.com/agentjido/jido_harness/blob/d9c62ec/guides/livebooks/01_one_shot_requests.livemd): runnable notebooks for runs, streams, sessions, and processes.
+- [Livebooks](https://github.com/agentjido/jido_harness/tree/d9c62ec/guides/livebooks): three notebooks for runs, streams and replay, sessions, and processes. Provider cells use live CLIs; the process cells run locally.
 
 Operate and extend:
 
