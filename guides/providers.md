@@ -181,9 +181,16 @@ spec = Enum.find(Jido.Harness.providers(), &(&1.provider == :codex))
 }
 ```
 
-Steering is unavailable in the current ACP path. No built-in profile supports
-structured output. Finite runs reject manual `approval_mode: :prompt`; see
-[Runs](runs.md) and the [approval-policy recipe](recipes/policy_jobs.md).
+Steering does not follow the profile declaration. Every built-in profile sets
+`capabilities.steer` to `false`, but `Jido.Harness.Session.steer/3` works
+whenever the running ACP agent advertises `_meta.steering.supported` in its
+`initialize` response. The pinned Claude Code adapter, which Z.AI also uses,
+and the pinned Codex adapter advertise it. See
+[Steer an active turn](interactive_sessions.md#steer-an-active-turn).
+
+No built-in profile supports structured output. Finite runs reject manual
+`approval_mode: :prompt`; see [Runs](runs.md) and the
+[approval-policy recipe](recipes/policy_jobs.md).
 
 Unknown options return errors. Old direct-CLI flags are not passed through
 to an ACP adapter. Harness does not select providers, retry paid work, or fall

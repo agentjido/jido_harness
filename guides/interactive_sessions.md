@@ -143,6 +143,8 @@ Jido.Harness.Session.configure(session_id, %{model: "new-model"})
 Unsupported interactions return a normalized capability error before provider
 dispatch. Do not infer native support from the existence of a public function.
 The selected `ACPAgentSpec.capabilities` value is authoritative.
+Steering is the exception: the agent's `initialize` response decides it, not
+the profile declaration, as described below.
 
 ### Steer an active turn
 
