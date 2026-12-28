@@ -446,9 +446,10 @@ Operate and extend:
   with OTP 28 and Elixir 1.20 with OTP 29.
 - Maintenance: features, fixes, and security fixes land on `main`. The
   repository has no release branches, so no older line receives fixes.
-- Security: the repository has no private reporting channel yet. Don't open a
-  public issue; contact the maintainers privately on the
-  [Jido Discord](https://jido.run/discord). Release notes are in the
+- Security: report vulnerabilities through
+  [GitHub private vulnerability reporting](https://github.com/agentjido/jido_harness/security/advisories/new),
+  not a public issue. The [security policy](https://github.com/agentjido/jido_harness/blob/main/SECURITY.md)
+  says what to include and what to expect. Release notes are in the
   [changelog](https://github.com/agentjido/jido_harness/blob/main/CHANGELOG.md);
   before release use, review the
   [dependency audit](https://github.com/agentjido/jido_harness/blob/d9c62ec/guides/reference/dependencies.md#dependency-audit).
