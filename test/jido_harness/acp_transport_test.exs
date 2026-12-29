@@ -118,6 +118,13 @@ defmodule Jido.Harness.ACPTransportTest do
     assert_received {:process_awaited, 2_000}
   end
 
+  test "the reader exits normally when its bridge is killed", %{bridge: bridge, reader: reader} do
+    monitor = Process.monitor(reader)
+    Process.exit(bridge, :kill)
+    send(reader, {:process_events, [event(:stdout, "late\n")]})
+    assert_receive {:DOWN, ^monitor, :process, ^reader, :normal}
+  end
+
   test "an output gap fails the protocol explicitly", %{bridge: bridge, reader: reader} do
     send(reader, {:process_events, [event(:replay_gap, %{"available_from" => 10})]})
     assert {:error, {:process_stopped, :failed, :output_gap}} = Bridge.receive_message(bridge)
