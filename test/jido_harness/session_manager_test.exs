@@ -202,6 +202,24 @@ defmodule Jido.Harness.SessionManagerTest do
     assert Signal.kind(List.last(signals)) == :session_failed
   end
 
+  test "a session that exits while it is being read is reported as not found" do
+    session_id = "session_exiting_#{System.unique_integer([:positive])}"
+    test_pid = self()
+
+    worker =
+      spawn(fn ->
+        {:ok, _owner} = Registry.register(Jido.Harness.SessionRegistry, session_id, nil)
+        send(test_pid, :registered)
+        # Exit normally on the first call, as a pruned worker does.
+        receive do: ({:"$gen_call", _from, _message} -> :ok)
+      end)
+
+    assert_receive :registered
+    monitor = Process.monitor(worker)
+    assert {:error, :not_found} = Session.info(session_id)
+    assert_receive {:DOWN, ^monitor, :process, ^worker, :normal}
+  end
+
   test "rejects the removed transport selection option" do
     Application.put_env(:jido_harness, :providers, %{codex: Jido.Harness.Adapters.Codex})
     Application.put_env(:jido_harness, :provider_config, %{codex: %{}})

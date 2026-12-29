@@ -120,7 +120,7 @@ defmodule Jido.Harness.SessionManager do
         try do
           GenServer.call(pid, message, :infinity)
         catch
-          :exit, {:noproc, _} -> {:error, :not_found}
+          :exit, {reason, _} when reason in [:noproc, :normal, :shutdown] -> {:error, :not_found}
         end
 
       [] ->
