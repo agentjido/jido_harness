@@ -1,16 +1,14 @@
 Code.require_file("../../guides/recipes/turn_recovery.exs", __DIR__)
 
 defmodule Jido.Harness.TurnRecoveryExampleTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Jido.Harness.Examples.TurnRecovery
   alias Jido.Harness.Session
-  alias Jido.Harness.TestHelpers
 
   @moduletag :tmp_dir
 
   setup %{tmp_dir: dir} do
-    TestHelpers.configure_test_provider(%{journal_dir: dir})
     receipts = Path.join(dir, "receipts")
     {:ok, session_id} = Session.start(:test, %{env: %{"HARNESS_FIXTURE_PROMPT_LOG" => receipts}})
     assert {:ok, %{state: :idle}} = Session.info(session_id)

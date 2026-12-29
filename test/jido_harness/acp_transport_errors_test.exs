@@ -1,9 +1,10 @@
 defmodule Jido.Harness.ACPTransportErrorsTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   @moduletag :capture_log
 
-  import Jido.Harness.TestHelpers
+  import Jido.Harness.TestHelpers,
+    only: [register_providers: 2, subscribe_signals: 1, await_server_state: 2, fixture_path: 1]
 
   alias Jido.Harness.Adapter.Message
 
@@ -125,6 +126,18 @@ defmodule Jido.Harness.ACPTransportErrorsTest do
 
     @impl true
     defdelegate status(config), to: TestAdapter
+  end
+
+  setup_all do
+    adapters = %{
+      env_fail: EnvFailAdapter,
+      caps_reject: CapabilityRejectAdapter,
+      auth_fixture: AuthAdapter,
+      rich_input: RichInputAdapter
+    }
+
+    fixture = fixture_path("fake_acp_cli.py")
+    register_providers(adapters, Map.new(adapters, fn {provider, _adapter} -> {provider, %{acp_path: fixture}} end))
   end
 
   describe "ACP transport state machine" do
@@ -359,7 +372,8 @@ defmodule Jido.Harness.ACPTransportErrorsTest do
       assert ArborACPTransport.connected?(transport)
 
       send(reader, {:process_events, [event(:failed, %{"exit_status" => 1}), event(:stdout, "late\n")]})
-      await(fn -> not ArborACPTransport.connected?(transport) end)
+      await_server_state(bridge, &(&1.status != :open))
+      refute ArborACPTransport.connected?(transport)
 
       assert {:error, :closed} = Bridge.send_message(bridge, "third")
       assert {:error, :closed} = ArborACPTransport.send_message("fourth", transport)
@@ -382,7 +396,7 @@ defmodule Jido.Harness.ACPTransportErrorsTest do
 
     test "only one receiver may wait for a frame", %{bridge: bridge, reader: reader, transport: transport} do
       receiver = Task.async(fn -> ArborACPTransport.receive_message(transport) end)
-      await(fn -> match?(%{waiter: {_, _}}, :sys.get_state(bridge)) end)
+      await_server_state(bridge, &match?(%{waiter: {_, _}}, &1))
       assert {:error, :receiver_busy} = Bridge.receive_message(bridge)
 
       send(reader, {:process_events, [event(:stdout, "frame\n")]})
@@ -465,74 +479,6 @@ defmodule Jido.Harness.ACPTransportErrorsTest do
     end
   end
 
-  describe "Arbor ACP bridge buffer limits" do
-    setup do
-      frame = Application.get_env(:jido_harness, :acp_max_frame_bytes)
-      buffer = Application.get_env(:jido_harness, :acp_max_buffer_bytes)
-      Application.put_env(:jido_harness, :acp_max_frame_bytes, 64)
-      Application.put_env(:jido_harness, :acp_max_buffer_bytes, 256)
-
-      on_exit(fn ->
-        restore(:acp_max_frame_bytes, frame)
-        restore(:acp_max_buffer_bytes, buffer)
-      end)
-
-      options = [
-        process_manager: ScriptedProcessManager,
-        process_owner: self(),
-        process_spec: %{env: %{}},
-        listener: self()
-      ]
-
-      bridge = start_supervised!(Supervisor.child_spec({Bridge, options}, restart: :temporary))
-      assert_receive {:process_reader, reader}
-      %{bridge: bridge, reader: reader}
-    end
-
-    test "the reader pauses at half the buffer and resumes at a quarter", %{bridge: bridge, reader: reader} do
-      send(reader, {:process_events, [event(:stdout, "first-1\nsecond2\n")]})
-      await(fn -> :sys.get_state(bridge).reader_ack != nil end)
-      send(reader, {:process_events, [event(:stdout, "third-3\n")]})
-
-      assert {:ok, "first-1"} = Bridge.receive_message(bridge)
-      assert :sys.get_state(bridge).reader_ack != nil
-      assert {:ok, "second2"} = Bridge.receive_message(bridge)
-      assert :sys.get_state(bridge).reader_ack == nil
-      assert {:ok, "third-3"} = Bridge.receive_message(bridge)
-    end
-
-    test "output larger than one read chunk is split and reassembled into frames", %{
-      bridge: bridge,
-      reader: reader
-    } do
-      first = String.duplicate("a", 39)
-      second = String.duplicate("b", 39)
-      send(reader, {:process_events, [event(:stdout, first <> "\n" <> second <> "\n")]})
-      send(bridge, :unexpected_message)
-
-      assert {:ok, ^first} = Bridge.receive_message(bridge)
-      assert {:ok, ^second} = Bridge.receive_message(bridge)
-      assert Bridge.connected?(bridge)
-    end
-
-    test "invalid limit configuration falls back to the defaults" do
-      Application.put_env(:jido_harness, :acp_max_frame_bytes, 0)
-      Application.put_env(:jido_harness, :acp_max_buffer_bytes, "large")
-      assert ArborACPTransport.max_frame_bytes() == 1_048_576
-      assert ArborACPTransport.max_buffer_bytes() == 4_194_304
-
-      Application.put_env(:jido_harness, :acp_max_frame_bytes, 2_000_000)
-      Application.put_env(:jido_harness, :acp_max_buffer_bytes, 4_194_304)
-      assert ArborACPTransport.max_buffer_bytes() == 8_000_000
-    end
-
-    test "frames beyond the buffer limit fail the protocol", %{bridge: bridge, reader: reader} do
-      send(reader, {:process_events, [event(:stdout, "a\nb\nc\nd\ne\n")]})
-      await(fn -> not Bridge.connected?(bridge) end)
-      assert {:error, {:process_stopped, :failed, :frame_buffer_full}} = Bridge.receive_message(bridge)
-    end
-  end
-
   test "a process manager that cannot start the agent fails the bridge" do
     Process.flag(:trap_exit, true)
 
@@ -547,31 +493,7 @@ defmodule Jido.Harness.ACPTransportErrorsTest do
   end
 
   describe "ACP session startup and turns" do
-    setup context do
-      journal_dir = Path.join(System.tmp_dir!(), "jido-harness-acp-errors-#{System.unique_integer([:positive])}")
-      configure_test_provider(Map.put(context, :journal_dir, journal_dir))
-      fixture = fixture_path("fake_acp_cli.py")
-
-      Application.put_env(:jido_harness, :providers, %{
-        test: TestAdapter,
-        env_fail: EnvFailAdapter,
-        caps_reject: CapabilityRejectAdapter,
-        auth_fixture: AuthAdapter,
-        rich_input: RichInputAdapter
-      })
-
-      config = Application.get_env(:jido_harness, :provider_config)
-
-      Application.put_env(
-        :jido_harness,
-        :provider_config,
-        Enum.reduce([:env_fail, :caps_reject, :auth_fixture, :rich_input], config, fn provider, config ->
-          Map.put(config, provider, %{acp_path: fixture, retention: %{journal_dir: journal_dir}})
-        end)
-      )
-
-      :ok
-    end
+    setup :subscribe_signals
 
     test "a provider environment error fails the session before the agent starts" do
       assert {:ok, session_id} = Session.start(:env_fail)
@@ -589,20 +511,17 @@ defmodule Jido.Harness.ACPTransportErrorsTest do
       assert {:ok, %{state: :failed, error: %Error{category: :validation, message: "fixture agent lacks isolation"}}} =
                await_state(session_id, :failed)
 
-      assert eventually(fn ->
-               Jido.Harness.Process.list()
-               |> Enum.filter(&(&1.metadata[:session_id] == session_id))
-               |> Enum.all?(&ProcessInfo.terminal?/1)
-             end)
+      for info <- Jido.Harness.Process.list(), info.metadata[:session_id] == session_id do
+        assert {:ok, final} = Jido.Harness.Process.await(info.process_id, 5_000)
+        assert ProcessInfo.terminal?(final)
+      end
     end
 
     test "an ACP agent that requires authentication is authenticated with the declared method" do
       assert {:ok, session_id} =
                Session.start(:auth_fixture, %{env: %{"HARNESS_FIXTURE_REQUIRE_AUTH_METHOD" => "fixture-login"}})
 
-      assert eventually(fn ->
-               match?({:ok, %{provider_session_id: "acp-fixture-session"}}, Session.info(session_id))
-             end)
+      assert {:ok, %{provider_session_id: "acp-fixture-session"}} = await_state(session_id, :idle)
 
       assert {:ok, turn_id} = Session.send_message(session_id, "hello")
       assert {:ok, %{status: :completed, text: "fixture-ok"}} = Session.await(session_id, turn_id, 2_000)
@@ -639,9 +558,7 @@ defmodule Jido.Harness.ACPTransportErrorsTest do
                  env: %{"HARNESS_FIXTURE_CONFIGURATION_PROTOCOL" => "invalid"}
                })
 
-      assert eventually(fn ->
-               match?({:ok, %{state: :idle, provider_session_id: "acp-" <> _}}, Session.info(session_id))
-             end)
+      assert {:ok, %{state: :idle, provider_session_id: "acp-" <> _}} = await_state(session_id, :idle)
 
       assert {:error, %{"code" => -32_602, "message" => "Invalid model"}} = Session.configure(session_id, %{model: "x"})
       assert {:ok, turn_id} = Session.send_message(session_id, "after")
@@ -683,42 +600,13 @@ defmodule Jido.Harness.ACPTransportErrorsTest do
 
   defp event(type, data), do: SignalFactory.process(type, data)
 
-  defp await_state(session_id, state, attempts \\ 200)
-  defp await_state(session_id, _state, 0), do: Session.info(session_id)
-
-  defp await_state(session_id, state, attempts) do
-    case Session.info(session_id) do
-      {:ok, %{state: ^state}} = result ->
-        result
-
-      _ ->
-        Process.sleep(10)
-        await_state(session_id, state, attempts - 1)
-    end
+  defp await_state(session_id, :idle) do
+    assert_receive {:harness_signal, ^session_id, :session_ready}, 5_000
+    Session.info(session_id)
   end
 
-  defp await(condition, attempts \\ 100)
-  defp await(_condition, 0), do: flunk("bridge did not reach the expected state")
-
-  defp await(condition, attempts) do
-    unless condition.() do
-      Process.sleep(10)
-      await(condition, attempts - 1)
-    end
+  defp await_state(session_id, :failed) do
+    assert_receive {:harness_signal, ^session_id, :session_failed}, 5_000
+    Session.info(session_id)
   end
-
-  defp eventually(condition, attempts \\ 200)
-  defp eventually(_condition, 0), do: false
-
-  defp eventually(condition, attempts) do
-    if condition.() do
-      true
-    else
-      Process.sleep(10)
-      eventually(condition, attempts - 1)
-    end
-  end
-
-  defp restore(key, nil), do: Application.delete_env(:jido_harness, key)
-  defp restore(key, value), do: Application.put_env(:jido_harness, key, value)
 end

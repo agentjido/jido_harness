@@ -4,6 +4,8 @@ defmodule Jido.Harness.PiACPSessionTest do
   alias Jido.Harness.Session
   alias Jido.Harness.TestHelpers
 
+  setup {TestHelpers, :subscribe_signals}
+
   setup do
     providers = Application.get_env(:jido_harness, :providers)
     config = Application.get_env(:jido_harness, :provider_config)
@@ -17,8 +19,7 @@ defmodule Jido.Harness.PiACPSessionTest do
     })
 
     on_exit(fn ->
-      TestHelpers.cleanup_sessions()
-      TestHelpers.cleanup_processes()
+      TestHelpers.cleanup_all()
       restore(:providers, providers)
       restore(:provider_config, config)
       File.rm_rf!(journal_dir)
@@ -51,20 +52,12 @@ defmodule Jido.Harness.PiACPSessionTest do
              Session.start(:pi, %{mcp_config: %{test: %{command: "test"}}})
   end
 
-  defp await_ready(session_id, attempts \\ 100)
-  defp await_ready(_session_id, 0), do: {:error, :timeout}
-
-  defp await_ready(session_id, attempts) do
-    case Session.info(session_id) do
-      {:ok, %{state: :idle, provider_session_id: id}} = result when is_binary(id) ->
-        result
-
-      _ ->
-        Process.sleep(10)
-        await_ready(session_id, attempts - 1)
-    end
-  end
-
   defp restore(key, nil), do: Application.delete_env(:jido_harness, key)
   defp restore(key, value), do: Application.put_env(:jido_harness, key, value)
+
+  defp await_ready(session_id) do
+    assert_receive {:harness_signal, ^session_id, :session_ready}, 5_000
+    assert {:ok, %{state: :idle}} = result = Session.info(session_id)
+    result
+  end
 end

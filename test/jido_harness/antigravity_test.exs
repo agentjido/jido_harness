@@ -1,12 +1,17 @@
 defmodule Jido.Harness.AntigravityTest do
   use ExUnit.Case, async: false
 
+  # Wrapper failures stop their transports, which log the stop.
+  @moduletag :capture_log
+
   @await_timeout 15_000
 
   alias Jido.Harness.Adapters.Antigravity
   alias Jido.Harness.Adapters.Antigravity.Authentication
   alias Jido.Harness.{Error, ProviderStatus, Session, SessionRequest, Signal}
   import Jido.Harness.TestHelpers
+
+  setup :subscribe_signals
 
   setup do
     directory = Path.join(System.tmp_dir!(), "harness-antigravity-#{System.unique_integer([:positive])}")
@@ -29,9 +34,7 @@ defmodule Jido.Harness.AntigravityTest do
     Application.put_env(:jido_harness, :provider_config, Map.put(provider_config, :antigravity, config))
 
     on_exit(fn ->
-      cleanup_runs()
-      cleanup_sessions()
-      cleanup_processes()
+      cleanup_all()
       Application.put_env(:jido_harness, :provider_config, provider_config)
       File.rm_rf!(directory)
     end)
@@ -116,7 +119,7 @@ defmodule Jido.Harness.AntigravityTest do
 
   test "a panic does not turn later valid session responses into errors" do
     assert {:ok, session} = Session.start(:antigravity, %{})
-    assert eventually(fn -> match?({:ok, %{state: :idle}}, Session.info(session)) end)
+    assert {:ok, _info} = await_ready(session)
     assert {:ok, turn} = Session.send_message(session, "panic")
     assert {:ok, %{status: :failed}} = Session.await(session, turn, @await_timeout)
     assert {:ok, turn} = Session.send_message(session, "normal")
@@ -153,7 +156,7 @@ defmodule Jido.Harness.AntigravityTest do
     config = %{config | acp_path: path, env: env}
     Application.put_env(:jido_harness, :provider_config, %{antigravity: config})
     assert {:ok, session} = Session.start(:antigravity, %{})
-    assert eventually(fn -> match?({:ok, %{state: :idle}}, Session.info(session)) end)
+    assert {:ok, _info} = await_ready(session)
     assert {:ok, turn} = Session.send_message(session, "harness-provider-panic")
 
     assert {:ok, %{status: :failed, error: %Error{message: "Antigravity ACP server crashed during the turn"}}} =
@@ -166,16 +169,9 @@ defmodule Jido.Harness.AntigravityTest do
   defp settings(directory, value),
     do: File.write!(Path.join(directory, "antigravity-acp/settings.json"), Jason.encode!(value))
 
-  defp eventually(function, attempts \\ 100)
-  defp eventually(_function, 0), do: false
-
-  defp eventually(function, attempts) do
-    if function.(),
-      do: true,
-      else:
-        (
-          Process.sleep(20)
-          eventually(function, attempts - 1)
-        )
+  defp await_ready(session_id) do
+    assert_receive {:harness_signal, ^session_id, :session_ready}, 5_000
+    assert {:ok, %{state: :idle}} = result = Session.info(session_id)
+    result
   end
 end

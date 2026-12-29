@@ -1,6 +1,8 @@
 defmodule Jido.Harness.ACPTransportTest do
   use ExUnit.Case, async: true
 
+  import Jido.Harness.TestHelpers, only: [await_server_state: 2]
+
   alias Jido.Harness.SessionAdapters.ACP.ArborACPTransport.Bridge
   alias Jido.Harness.SignalFactory
 
@@ -52,7 +54,7 @@ defmodule Jido.Harness.ACPTransportTest do
   test "drains complete frames before reporting a stopped process once", %{bridge: bridge, reader: reader} do
     details = %{"reason" => "fixture exit"}
     send(reader, {:process_events, [event(:stdout, "first\nsecond\npartial"), event(:failed, details)]})
-    await(fn -> not Bridge.connected?(bridge) end)
+    await_server_state(bridge, &(&1.status != :open))
     refute_received {:acp_process_stopped, _, _}
 
     assert {:ok, "first"} = Bridge.receive_message(bridge)
@@ -66,7 +68,7 @@ defmodule Jido.Harness.ACPTransportTest do
 
   test "a waiting receiver gets the same stop reason and listener details", %{bridge: bridge, reader: reader} do
     receiver = Task.async(fn -> Bridge.receive_message(bridge) end)
-    await(fn -> match?(%{waiter: {_, _}}, :sys.get_state(bridge)) end)
+    await_server_state(bridge, &match?(%{waiter: {_, _}}, &1))
     send(reader, {:process_events, [event(:timed_out, "fixture deadline")]})
 
     assert {:error, {:process_stopped, :timed_out, diagnostics}} = Task.await(receiver)
@@ -83,7 +85,7 @@ defmodule Jido.Harness.ACPTransportTest do
        [event(:stderr, String.duplicate("x", 8_000) <> "last error"), event(:failed, %{"exit_status" => 1})]}
     )
 
-    await(fn -> not Bridge.connected?(bridge) end)
+    await_server_state(bridge, &(&1.status != :open))
     assert {:error, {:process_stopped, :failed, diagnostics}} = Bridge.receive_message(bridge)
     assert byte_size(diagnostics["stderr"]) <= 4_096
     assert diagnostics["stderr_truncated"]
@@ -93,7 +95,7 @@ defmodule Jido.Harness.ACPTransportTest do
   @tag env: %{"SECRET_TOKEN" => "abcd"}
   test "redaction does not expand diagnostics beyond the stderr limit", %{bridge: bridge, reader: reader} do
     send(reader, {:process_events, [event(:stderr, String.duplicate("abcd", 1_024)), event(:failed, %{})]})
-    await(fn -> not Bridge.connected?(bridge) end)
+    await_server_state(bridge, &(&1.status != :open))
     assert_receive {:acp_process_stderr, log}
     refute log =~ "abcd"
     assert {:error, {:process_stopped, :failed, diagnostics}} = Bridge.receive_message(bridge)
@@ -106,7 +108,7 @@ defmodule Jido.Harness.ACPTransportTest do
   test "stderr truncation does not expose a clipped secret", %{bridge: bridge, reader: reader} do
     data = "token1234567890" <> String.duplicate("x", 4_090)
     send(reader, {:process_events, [event(:stderr, data), event(:failed, %{})]})
-    await(fn -> not Bridge.connected?(bridge) end)
+    await_server_state(bridge, &(&1.status != :open))
     assert {:error, {:process_stopped, :failed, diagnostics}} = Bridge.receive_message(bridge)
     refute diagnostics["stderr"] =~ "67890"
     assert byte_size(diagnostics["stderr"]) <= 4_096
@@ -118,6 +120,13 @@ defmodule Jido.Harness.ACPTransportTest do
     assert_received {:process_awaited, 2_000}
   end
 
+  test "the reader exits normally when its bridge is killed", %{bridge: bridge, reader: reader} do
+    monitor = Process.monitor(reader)
+    Process.exit(bridge, :kill)
+    send(reader, {:process_events, [event(:stdout, "late\n")]})
+    assert_receive {:DOWN, ^monitor, :process, ^reader, :normal}
+  end
+
   test "an output gap fails the protocol explicitly", %{bridge: bridge, reader: reader} do
     send(reader, {:process_events, [event(:replay_gap, %{"available_from" => 10})]})
     assert {:error, {:process_stopped, :failed, :output_gap}} = Bridge.receive_message(bridge)
@@ -126,15 +135,5 @@ defmodule Jido.Harness.ACPTransportTest do
 
   defp event(type, data) do
     SignalFactory.process(type, data)
-  end
-
-  defp await(condition, attempts \\ 100)
-  defp await(_condition, 0), do: flunk("transport did not reach the expected state")
-
-  defp await(condition, attempts) do
-    unless condition.() do
-      Process.sleep(10)
-      await(condition, attempts - 1)
-    end
   end
 end

@@ -1,5 +1,5 @@
 defmodule Jido.Harness.RunAPITest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   import Jido.Harness.TestHelpers
 
@@ -63,34 +63,15 @@ defmodule Jido.Harness.RunAPITest do
     defdelegate status(config), to: TestAdapter
   end
 
-  setup context do
-    journal_dir = Path.join(System.tmp_dir!(), "jido-harness-run-api-#{System.unique_integer([:positive])}")
-    configure_test_provider(Map.put(context, :journal_dir, journal_dir))
-
-    Application.put_env(:jido_harness, :providers, %{
-      test: TestAdapter,
-      no_acp_run: NoACPRunAdapter,
-      split_options: SplitOptionsAdapter
-    })
-
-    config = Application.get_env(:jido_harness, :provider_config)
-
-    Application.put_env(
-      :jido_harness,
-      :provider_config,
-      Map.put(config, :split_options, %{
-        acp_path: fixture_path("fake_acp_cli.py"),
-        retention: %{journal_dir: journal_dir}
-      })
+  setup_all do
+    register_providers(
+      %{no_acp_run: NoACPRunAdapter, split_options: SplitOptionsAdapter},
+      %{split_options: %{acp_path: fixture_path("fake_acp_cli.py")}}
     )
-
-    %{journal_dir: journal_dir}
   end
 
   describe "starting runs" do
-    test "requests without a provider use the request provider or the configured default" do
-      assert {:error, %Error{category: :configuration, message: "no default provider is configured"}} = Run.start("ok")
-
+    test "requests without a provider argument use the request provider" do
       assert {:ok, from_map} = Run.start(%{prompt: "ok", provider: :test})
       assert {:ok, from_strings} = Run.start(%{"prompt" => "ok", "provider" => :test})
       assert {:ok, from_list} = Run.start(prompt: "ok", provider: :test)
@@ -99,15 +80,11 @@ defmodule Jido.Harness.RunAPITest do
       assert {:ok, from_options} =
                Run.start(RunRequest.new!(prompt: "ok"), provider: :test, metadata: %{"source" => "options"})
 
-      Application.put_env(:jido_harness, :default_provider, :test)
-      assert {:ok, from_default} = Run.start("ok", metadata: %{"source" => "default"})
-
       for run_id <- [from_map, from_strings, from_list, from_struct] do
         assert {:ok, %{status: :completed, provider: :test, text: "fixture-ok"}} = Run.await(run_id, 5_000)
       end
 
       assert {:ok, %{metadata: %{"source" => "options"}}} = Run.await(from_options, 5_000)
-      assert {:ok, %{metadata: %{"source" => "default"}}} = Run.await(from_default, 5_000)
     end
 
     test "rejects malformed providers, requests, and options" do
@@ -128,22 +105,26 @@ defmodule Jido.Harness.RunAPITest do
       assert {:error, %Error{category: :validation, message: "provider does not expose an ACP agent"}} =
                Run.start(:no_acp_run, "ok")
 
-      assert Run.list() == []
+      # No other test starts a run with this provider.
+      assert Run.list(providers: [:no_acp_run]) == []
     end
 
     test "rejects options an ACP run cannot honour" do
+      # Other tests start runs concurrently; this test's requests carry its tag.
+      tag = %{"test" => inspect(make_ref())}
+
       assert {:error,
               %Error{message: "ACP runs do not support max_turns", details: %{field: :max_turns, protocol: :acp}}} =
-               Run.start(:test, %{prompt: "ok", max_turns: 2})
+               Run.start(:test, %{prompt: "ok", max_turns: 2, metadata: tag})
 
       assert {:error, %Error{message: "unknown ACP provider option", details: %{key: :orphan, protocol: :acp}}} =
-               Run.start(:split_options, %{prompt: "ok", provider_options: %{orphan: true}})
+               Run.start(:split_options, %{prompt: "ok", provider_options: %{orphan: true}, metadata: tag})
 
       assert {:error, %Error{message: "provider does not support normalized option value"} = error} =
-               Run.start(:split_options, %{prompt: "ok", model: "other-model"})
+               Run.start(:split_options, %{prompt: "ok", model: "other-model", metadata: tag})
 
       assert error.details == %{field: :model, value: "other-model"}
-      assert Run.list() == []
+      refute Enum.any?(Run.list(), &(&1.metadata == tag))
     end
 
     test "provider options are routed to the session or the turn they belong to" do
@@ -191,8 +172,10 @@ defmodule Jido.Harness.RunAPITest do
       assert {:ok, run_id} = Run.start(:test, %{prompt: "wait"})
       assert {:error, :timeout} = Run.await(run_id, 0)
       assert {:error, :running} = Run.prune(run_id)
-      assert [%{run_id: ^run_id}] = Run.list(providers: [:test], states: [:running])
-      assert Run.list(providers: [:split_options]) == []
+      # Other tests' runs are listed too.
+      assert run_id in Enum.map(Run.list(providers: [:test], states: [:running]), & &1.run_id)
+      refute run_id in Enum.map(Run.list(providers: [:test], states: [:completed]), & &1.run_id)
+      refute run_id in Enum.map(Run.list(providers: [:split_options]), & &1.run_id)
 
       assert :ok = Run.cancel(run_id)
       assert {:ok, %{status: :cancelled}} = Run.await(run_id, 2_000)
@@ -223,7 +206,10 @@ defmodule Jido.Harness.RunAPITest do
   end
 
   describe "run worker results" do
-    setup %{journal_dir: journal_dir} do
+    setup do
+      journal_dir = Path.join(System.tmp_dir!(), "jido-harness-run-api-#{System.unique_integer([:positive])}")
+      on_exit(fn -> File.rm_rf!(journal_dir) end)
+
       {:ok, state, {:continue, :start}} =
         RunWorker.init(
           {"run_unit_#{System.unique_integer([:positive])}", :test, RunRequest.new!(prompt: "ok"), TestAdapter,

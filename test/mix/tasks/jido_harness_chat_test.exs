@@ -1,17 +1,13 @@
 defmodule Mix.Tasks.JidoHarness.ChatTest do
+  # Mix.shell/1 is global.
   use ExUnit.Case, async: false
-
-  import Jido.Harness.TestHelpers
 
   alias Jido.Harness.Adapters.Codex
   alias Jido.Harness.TestAdapter
   alias Mix.Tasks.JidoHarness.Chat
 
-  setup context do
+  setup do
     shell = Mix.shell()
-    journal_dir = Path.join(System.tmp_dir!(), "jido-harness-chat-test-#{System.unique_integer([:positive])}")
-
-    configure_test_provider(Map.put(context, :journal_dir, journal_dir))
     Mix.shell(Mix.Shell.Process)
     Mix.Task.reenable("jido_harness.chat")
 

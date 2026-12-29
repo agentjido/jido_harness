@@ -96,7 +96,9 @@ defmodule Jido.Harness.SessionAdapters.ACPTransport do
     # keeps relaying the turn's updates.
     {:ok, _pid} =
       Task.Supervisor.start_child(Jido.Harness.SessionTaskSupervisor, fn ->
-        result = Bridge.extension_request(bridge, "_session/steering", params, @steer_timeout)
+        # Tests shorten the timeout; it is not a supported setting.
+        timeout = Application.get_env(:jido_harness, :acp_steer_timeout_ms, @steer_timeout)
+        result = Bridge.extension_request(bridge, "_session/steering", params, timeout)
         send(transport, {:acp_steer_result, from, result})
       end)
 

@@ -1,5 +1,5 @@
 defmodule Jido.Harness.AdapterStatusTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Jido.Harness.{Error, ProviderStatus, RunRequest}
 

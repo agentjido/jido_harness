@@ -30,19 +30,6 @@ defmodule Jido.Harness.MemoryHarness do
     state = %{state | active: active, known_turns: MapSet.put(state.known_turns, id), status: :running}
     Lifecycle.finish_turn(state, :turn_completed, %{}, nil, nil, false)
   end
-
-  def await(fun, attempts \\ 500)
-  def await(_fun, 0), do: raise("memory fixture did not reach the expected state")
-
-  def await(fun, attempts) do
-    if fun.(),
-      do: :ok,
-      else:
-        (
-          Process.sleep(2)
-          await(fun, attempts - 1)
-        )
-  end
 end
 
 defmodule Jido.Harness.MemoryHarness.ProcessManager do

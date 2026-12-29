@@ -1,5 +1,10 @@
 defmodule Jido.Harness.ACPProviderTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
+
+  # Codex isolation failures stop their transports, which log the stop.
+  @moduletag :capture_log
+
+  import Jido.Harness.TestHelpers, only: [subscribe_signals: 1]
 
   alias Jido.Harness.Adapters.AntigravityNative
   alias Jido.Harness.Run
@@ -7,26 +12,8 @@ defmodule Jido.Harness.ACPProviderTest do
   alias Jido.Harness.SessionAdapters.ACPTransport
   alias Jido.Harness.SessionRequest
   alias Jido.Harness.{Signal, SignalFactory}
-  alias Jido.Harness.TestHelpers
 
-  setup do
-    acp_fixture = TestHelpers.fixture_path("fake_acp_cli.py")
-    original = Application.get_env(:jido_harness, :provider_config, %{})
-
-    provider_config =
-      [:amp, :antigravity, :antigravity_native, :claude, :codex, :cursor, :gemini, :grok, :zai, :omp, :opencode]
-      |> Map.new(&{&1, %{acp_path: acp_fixture}})
-
-    Application.put_env(:jido_harness, :provider_config, Map.merge(original, provider_config))
-
-    on_exit(fn ->
-      TestHelpers.cleanup_runs()
-      TestHelpers.cleanup_sessions()
-      Application.put_env(:jido_harness, :provider_config, original)
-    end)
-
-    :ok
-  end
+  setup :subscribe_signals
 
   test "attachment file URIs preserve the Windows drive colon and encode the file name" do
     assert ACPTransport.file_uri("c:/work/notes#1.txt") == "file:///c:/work/notes%231.txt"
@@ -288,11 +275,19 @@ defmodule Jido.Harness.ACPProviderTest do
   end
 
   test "all finite provider runs use the same ACP interface" do
-    Enum.each([:amp, :antigravity, :claude, :codex, :cursor, :gemini, :grok, :zai], fn provider ->
-      assert {:ok, run_id} = Run.start(provider, %{prompt: "fixture"})
+    providers = [:amp, :antigravity, :claude, :codex, :cursor, :gemini, :grok, :zai]
+
+    runs =
+      Enum.map(providers, fn provider ->
+        assert {:ok, run_id} = Run.start(provider, %{prompt: "fixture"})
+        run_id
+      end)
+
+    for run_id <- runs do
       assert {:ok, result} = Run.await(run_id, 5_000)
       assert result.status == :completed
       assert result.text == "fixture-ok"
+      assert result.error == nil
       assert result.provider_session_id == "acp-fixture-session"
       assert result.usage == %{"size" => 10, "used" => 3}
 
@@ -300,7 +295,12 @@ defmodule Jido.Harness.ACPProviderTest do
                Signal.kind(signal) == :provider_message and
                  SignalFactory.payload(signal)["kind"] == "acp_session_ready"
              end)
-    end)
+
+      assert {:ok, signals} = Run.replay(run_id, limit: 100)
+      refute Enum.any?(signals, &(Signal.kind(&1) == :run_failed))
+      assert Enum.count(signals, &Signal.run_terminal?/1) == 1
+      assert Signal.kind(List.last(signals)) == :run_completed
+    end
   end
 
   test "Cursor authenticates before it opens an ACP session" do
@@ -327,32 +327,9 @@ defmodule Jido.Harness.ACPProviderTest do
     assert second.provider_session_id == "acp-fixture-session"
   end
 
-  test "a native ACP provider has one terminal run event" do
-    assert {:ok, run_id} = Run.start(:grok, %{prompt: "fixture"})
-    assert {:ok, result} = Run.await(run_id, 5_000)
-
-    assert result.status == :completed
-    assert result.text == "fixture-ok"
-    assert result.error == nil
-
-    assert {:ok, signals} = Run.replay(run_id, limit: 100)
-
-    refute Enum.any?(signals, &(Signal.kind(&1) == :run_failed))
-    assert Enum.count(signals, &Signal.run_terminal?/1) == 1
-    assert Signal.kind(List.last(signals)) == :run_completed
-  end
-
-  defp await_ready(session, attempts \\ 100)
-  defp await_ready(_session, 0), do: {:error, :timeout}
-
-  defp await_ready(session, attempts) do
-    case Session.info(session) do
-      {:ok, %{state: :idle}} = result ->
-        result
-
-      _ ->
-        Process.sleep(20)
-        await_ready(session, attempts - 1)
-    end
+  defp await_ready(session) do
+    assert_receive {:harness_signal, ^session, :session_ready}, 5_000
+    assert {:ok, %{state: :idle}} = result = Session.info(session)
+    result
   end
 end

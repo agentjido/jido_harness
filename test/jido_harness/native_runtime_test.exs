@@ -1,5 +1,5 @@
 defmodule Jido.Harness.NativeRuntimeTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   import Jido.Harness.TestHelpers
 
@@ -7,7 +7,8 @@ defmodule Jido.Harness.NativeRuntimeTest do
     @moduletag skip: "native fault injection requires macOS or Linux"
   end
 
-  setup do
+  # Both tests share the compiled fixtures; each runs its own Erlang VM.
+  setup_all do
     directory = Path.join(System.tmp_dir!(), "harness-native-group-#{System.unique_integer([:positive])}")
     File.mkdir_p!(directory)
     on_exit(fn -> File.rm_rf!(directory) end)

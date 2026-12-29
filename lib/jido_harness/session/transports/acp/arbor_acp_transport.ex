@@ -350,6 +350,9 @@ defmodule Jido.Harness.SessionAdapters.ACP.ArborACPTransport.Bridge do
       :ok -> :ok
       _closed -> exit(:normal)
     end
+  catch
+    # A killed bridge cannot shut its reader down in terminate/2.
+    :exit, _bridge_gone -> exit(:normal)
   end
 
   defp resume_reader(%{reader_ack: nil} = state), do: state

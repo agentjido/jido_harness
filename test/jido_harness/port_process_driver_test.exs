@@ -10,6 +10,8 @@ defmodule Jido.Harness.PortProcessDriverTest do
   alias Jido.Harness.ProcessDriver.Port, as: PortDriver
   alias Jido.Harness.ProcessSpec
 
+  setup :subscribe_signals
+
   setup do
     journal_dir = Path.join(System.tmp_dir!(), "jido-harness-port-test-#{System.unique_integer([:positive])}")
     manager = Application.get_env(:jido_harness, :process_manager)
@@ -18,7 +20,7 @@ defmodule Jido.Harness.PortProcessDriverTest do
     Application.put_env(:jido_harness, :process_driver, PortDriver)
 
     on_exit(fn ->
-      cleanup_processes()
+      cleanup_all()
       restore(:process_manager, manager)
       restore(:process_driver, driver)
       File.rm_rf!(journal_dir)
@@ -230,35 +232,19 @@ defmodule Jido.Harness.PortProcessDriverTest do
     |> Enum.map_join(&SignalFactory.process_data/1)
   end
 
-  defp await_output(id, text, attempts \\ 200)
-
-  defp await_output(id, text, 0) do
-    flunk(
-      "no #{inspect(text)} in #{inspect(Jido.Harness.Process.replay(id))} of #{inspect(Jido.Harness.Process.info(id))}"
-    )
-  end
-
-  defp await_output(id, text, attempts) do
-    if output(id) =~ text do
-      :ok
-    else
-      Process.sleep(50)
-      await_output(id, text, attempts - 1)
+  defp await_output(id, text) do
+    unless output(id) =~ text do
+      assert_receive {:harness_signal, ^id, :process_stdout}, 15_000
+      await_output(id, text)
     end
   end
 
-  defp await_port_exit(driver, port, code, attempts \\ 200)
-  defp await_port_exit(_driver, _port, _code, 0), do: false
-
-  defp await_port_exit(driver, port, code, attempts) do
+  # The port sends its exit status to the suspended driver before it closes.
+  defp await_port_exit(driver, port, code) do
+    monitor = Port.monitor(port)
+    assert_receive {:DOWN, ^monitor, :port, ^port, _reason}, 15_000
     {:messages, messages} = Process.info(driver, :messages)
-
-    if {port, {:exit_status, code}} in messages do
-      true
-    else
-      Process.sleep(10)
-      await_port_exit(driver, port, code, attempts - 1)
-    end
+    {port, {:exit_status, code}} in messages
   end
 
   defp restore(key, nil), do: Application.delete_env(:jido_harness, key)

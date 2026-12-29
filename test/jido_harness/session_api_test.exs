@@ -1,5 +1,5 @@
 defmodule Jido.Harness.SessionAPITest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   import Jido.Harness.TestHelpers
 
@@ -85,30 +85,14 @@ defmodule Jido.Harness.SessionAPITest do
     end
   end
 
-  setup context do
-    journal_dir = Path.join(System.tmp_dir!(), "jido-harness-session-api-#{System.unique_integer([:positive])}")
-    configure_test_provider(Map.put(context, :journal_dir, journal_dir))
-
-    Application.put_env(:jido_harness, :providers, %{
-      test: TestAdapter,
-      limited: Jido.Harness.LimitedTestAdapter,
-      no_acp: NoACPAdapter,
-      configured: ConfiguredAdapter
-    })
-
-    config = Application.get_env(:jido_harness, :provider_config)
-
-    Application.put_env(
-      :jido_harness,
-      :provider_config,
-      Map.put(config, :configured, %{
-        acp_path: fixture_path("fake_acp_cli.py"),
-        retention: %{journal_dir: journal_dir}
-      })
+  setup_all do
+    register_providers(
+      %{no_acp: NoACPAdapter, configured: ConfiguredAdapter},
+      %{configured: %{acp_path: fixture_path("fake_acp_cli.py")}}
     )
-
-    :ok
   end
+
+  setup :subscribe_signals
 
   describe "request validation before a session starts" do
     test "rejects malformed providers and requests" do
@@ -126,25 +110,29 @@ defmodule Jido.Harness.SessionAPITest do
     end
 
     test "rejects options the ACP agent cannot honour" do
+      # This test's requests carry its tag; no session may start with it.
+      tag = inspect(make_ref())
+      metadata = %{"test" => tag}
+
       assert {:error,
               %Error{message: "ACP agent does not support session loading", details: %{capability: :load_session}}} =
-               Session.start(:limited, %{provider_session_id: "saved"})
+               Session.start(:limited, %{provider_session_id: "saved", metadata: metadata})
 
       assert {:error, %Error{message: "ACP agent does not support MCP servers", provider: :configured}} =
-               Session.start(:configured, %{mcp_config: %{}})
+               Session.start(:configured, %{mcp_config: %{}, metadata: metadata})
 
       assert {:error, %Error{message: "unsupported value for normalized session option"} = error} =
-               Session.start(:configured, %{model: "unknown-model"})
+               Session.start(:configured, %{model: "unknown-model", metadata: metadata})
 
       assert error.details == %{field: :model, value: "unknown-model", allowed: [nil, "fixture-model", "other-model"]}
 
       assert {:error, %Error{message: "unknown provider option", details: %{key: "unknown"}}} =
-               Session.start(:test, %{provider_options: %{"unknown" => true}})
+               Session.start(:test, %{provider_options: %{"unknown" => true}, metadata: metadata})
 
       assert {:error, %Error{message: "fixture request rejected"}} =
-               Session.start(:configured, %{metadata: %{"reject" => true}})
+               Session.start(:configured, %{metadata: Map.put(metadata, "reject", true)})
 
-      assert Session.list(providers: [:configured, :limited]) == []
+      refute Enum.any?(Session.list(), &(&1.metadata["test"] == tag))
     end
 
     test "provider option keys must be atoms or strings" do
@@ -223,8 +211,10 @@ defmodule Jido.Harness.SessionAPITest do
       assert Signal.kind(List.last(signals)) == :session_closed
       assert Enum.map(signals, &Signal.sequence/1) == Enum.to_list(1..length(signals))
 
-      assert [%{session_id: ^session_id}] = Session.list(providers: [:test], states: [:closed])
-      assert Session.list(providers: [:test], states: [:idle]) == []
+      # Other tests' sessions are listed too.
+      assert session_id in Enum.map(Session.list(providers: [:test], states: [:closed]), & &1.session_id)
+      refute session_id in Enum.map(Session.list(providers: [:test], states: [:idle]), & &1.session_id)
+      refute session_id in Enum.map(Session.list(providers: [:limited]), & &1.session_id)
     end
 
     test "turn controls report the turn they cannot act on", %{session_id: session_id} do
@@ -287,7 +277,8 @@ defmodule Jido.Harness.SessionAPITest do
 
     test "an invalid approval response leaves the approval pending", %{session_id: session_id} do
       assert {:ok, turn} = Session.send_message(session_id, "request approval")
-      assert eventually(fn -> match?({:ok, %{pending_approvals: 1}}, Session.info(session_id)) end)
+      assert_receive {:harness_signal, ^session_id, :approval_requested}, 5_000
+      assert {:ok, %{pending_approvals: 1}} = Session.info(session_id)
       {:ok, signals} = Session.replay(session_id, limit: 1_000)
       request_id = Enum.find(signals, &(Signal.kind(&1) == :approval_requested)).data["request_id"]
 
@@ -509,29 +500,10 @@ defmodule Jido.Harness.SessionAPITest do
     pid
   end
 
-  defp await_ready(session_id, attempts \\ 200)
-  defp await_ready(session_id, 0), do: Session.info(session_id)
-
-  defp await_ready(session_id, attempts) do
-    case Session.info(session_id) do
-      {:ok, %{state: :idle, provider_session_id: id}} = result when is_binary(id) ->
-        result
-
-      _ ->
-        Process.sleep(10)
-        await_ready(session_id, attempts - 1)
-    end
-  end
-
-  defp eventually(condition, attempts \\ 200)
-  defp eventually(_condition, 0), do: false
-
-  defp eventually(condition, attempts) do
-    if condition.() do
-      true
-    else
-      Process.sleep(10)
-      eventually(condition, attempts - 1)
-    end
+  defp await_ready(session_id) do
+    assert_receive {:harness_signal, ^session_id, :session_ready}, 5_000
+    assert {:ok, %{state: :idle, provider_session_id: id}} = result = Session.info(session_id)
+    assert is_binary(id)
+    result
   end
 end

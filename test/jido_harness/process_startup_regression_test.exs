@@ -11,7 +11,7 @@ defmodule Jido.Harness.ProcessStartupRegressionTest do
     Application.put_env(:jido_harness, :process_manager, %{journal_dir: journal_dir})
 
     on_exit(fn ->
-      cleanup_processes()
+      cleanup_all()
 
       if previous,
         do: Application.put_env(:jido_harness, :process_manager, previous),

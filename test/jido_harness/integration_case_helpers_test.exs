@@ -23,7 +23,11 @@ defmodule Jido.Harness.IntegrationCaseHelpersTest.UnreadyAdapter do
 end
 
 defmodule Jido.Harness.IntegrationCaseHelpersTest do
+  # IntegrationCase reads OS environment variables and lists every session.
   use ExUnit.Case, async: false
+
+  # Authentication failures stop their transports, which log the stop.
+  @moduletag :capture_log
 
   import ExUnit.CaptureIO
   import Jido.Harness.TestHelpers
@@ -46,9 +50,9 @@ defmodule Jido.Harness.IntegrationCaseHelpersTest do
     "OPENAI_API_KEY"
   ]
 
-  setup context do
-    journal_dir = Path.join(System.tmp_dir!(), "jido-harness-ic-helpers-#{System.unique_integer([:positive])}")
-    configure_test_provider(Map.put(context, :journal_dir, journal_dir))
+  setup [:cleanup_all, :restore_suite_config]
+
+  setup do
     original = Map.new(@managed_env, &{&1, System.get_env(&1)})
     Enum.each(@managed_env, &System.delete_env/1)
 

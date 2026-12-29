@@ -1,7 +1,9 @@
 defmodule Jido.Harness.IntegrationCaseTest do
+  # The live soak reads OS environment variables.
   use ExUnit.Case, async: false
 
-  import Jido.Harness.TestHelpers
+  import ExUnit.CaptureIO
+  import Jido.Harness.TestHelpers, only: [cleanup_all: 1]
 
   alias Jido.Harness.IntegrationCase
 
@@ -12,9 +14,9 @@ defmodule Jido.Harness.IntegrationCaseTest do
     "JIDO_HARNESS_LIVE_SOAK_MAX_TURNS"
   ]
 
-  setup context do
-    journal_dir = Path.join(System.tmp_dir!(), "jido-harness-integration-case-#{System.unique_integer([:positive])}")
-    configure_test_provider(Map.put(context, :journal_dir, journal_dir))
+  setup :cleanup_all
+
+  setup do
     original = Map.new(@soak_env, &{&1, System.get_env(&1)})
 
     System.put_env("JIDO_HARNESS_LIVE_SOAK_DURATION_MS", "5000")
@@ -33,12 +35,17 @@ defmodule Jido.Harness.IntegrationCaseTest do
   end
 
   test "live ACP soak keeps one owned session and process across bounded turns" do
-    assert %{
-             provider: :test,
-             protocol: :acp,
-             turns: 2,
-             provider_session_id: "acp-fixture-session"
-           } = IntegrationCase.live_soak!(:test)
+    output =
+      capture_io(fn ->
+        assert %{
+                 provider: :test,
+                 protocol: :acp,
+                 turns: 2,
+                 provider_session_id: "acp-fixture-session"
+               } = IntegrationCase.live_soak!(:test)
+      end)
+
+    assert output == "Live ACP soak test: turn 1 completed\nLive ACP soak test: turn 2 completed\n"
   end
 
   test "live soak is selected only by the explicit soak profile" do
