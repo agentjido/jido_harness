@@ -99,3 +99,31 @@ defmodule Jido.Harness.LimitedTestAdapter do
   @impl true
   defdelegate status(config), to: Jido.Harness.TestAdapter
 end
+
+defmodule Jido.Harness.MissingACPTestAdapter do
+  @moduledoc false
+  # The suite configures its ACP path to a file that does not exist.
+  @behaviour Jido.Harness.Adapter
+
+  alias Jido.Harness.TestAdapter
+
+  @impl true
+  def spec, do: %{TestAdapter.spec() | provider: :missing_acp}
+
+  @impl true
+  defdelegate status(config), to: TestAdapter
+end
+
+defmodule Jido.Harness.SmallTailTestAdapter do
+  @moduledoc false
+  # The suite configures its retention to keep a 256-byte text tail.
+  @behaviour Jido.Harness.Adapter
+
+  alias Jido.Harness.TestAdapter
+
+  @impl true
+  def spec, do: %{TestAdapter.spec() | provider: :small_tail}
+
+  @impl true
+  defdelegate status(config), to: TestAdapter
+end

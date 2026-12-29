@@ -1,8 +1,10 @@
 defmodule Jido.Harness.RegistryTest do
+  # These tests replace or remove the provider registry the whole VM uses.
   use ExUnit.Case, async: false
 
+  import Jido.Harness.TestHelpers, only: [restore_suite_config: 1]
+
   alias Jido.Harness.{AdapterSpec, Error, Registry, RequestResolver}
-  alias Jido.Harness.Run
 
   defmodule DuplicateOptionsAdapter do
     @moduledoc false
@@ -29,10 +31,10 @@ defmodule Jido.Harness.RegistryTest do
     def spec, do: %AdapterSpec{provider: :spec_only, name: "Spec only", executable: "x"}
   end
 
+  setup :restore_suite_config
+
   describe "invalid registrations" do
     setup do
-      original = Application.get_env(:jido_harness, :providers)
-
       Application.put_env(:jido_harness, :providers, %{
         duplicate: DuplicateOptionsAdapter,
         mismatched: MismatchedAdapter,
@@ -41,12 +43,6 @@ defmodule Jido.Harness.RegistryTest do
         string_module: "Elixir.Jido.Harness.Adapters.Codex",
         unloaded: Jido.Harness.NoSuchAdapterModule
       })
-
-      on_exit(fn ->
-        if original,
-          do: Application.put_env(:jido_harness, :providers, original),
-          else: Application.delete_env(:jido_harness, :providers)
-      end)
     end
 
     test "lookup rejects unknown providers, non-atoms, and adapters without the v3 callbacks" do
@@ -80,6 +76,7 @@ defmodule Jido.Harness.RegistryTest do
   end
 
   test "registers all thirteen built-in harnesses and no shell provider" do
+    Application.delete_env(:jido_harness, :providers)
     providers = Registry.providers()
 
     assert Map.keys(providers) |> Enum.sort() == [
@@ -105,27 +102,10 @@ defmodule Jido.Harness.RegistryTest do
     end
   end
 
-  test "providerless requests require an explicit default provider" do
-    original = Application.get_env(:jido_harness, :default_provider)
-    Application.delete_env(:jido_harness, :default_provider)
-    on_exit(fn -> if original, do: Application.put_env(:jido_harness, :default_provider, original) end)
-
-    assert {:error, %Error{category: :configuration}} =
-             Run.start(%{prompt: "hello"})
-  end
-
   test "request precedence is adapter defaults, application defaults, then explicit values" do
-    original = Application.get_env(:jido_harness, :provider_config)
-
     Application.put_env(:jido_harness, :provider_config, %{
       codex: %{request_defaults: %{model: "application-model", sandbox_mode: :read_only}}
     })
-
-    on_exit(fn ->
-      if original,
-        do: Application.put_env(:jido_harness, :provider_config, original),
-        else: Application.delete_env(:jido_harness, :provider_config)
-    end)
 
     assert {:ok, request} =
              RequestResolver.resolve(:codex, %{

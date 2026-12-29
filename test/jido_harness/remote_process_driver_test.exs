@@ -24,6 +24,8 @@ defmodule Jido.Harness.RemoteProcessDriverTest do
     defdelegate signal(process, signal), to: Erlexec
   end
 
+  setup :subscribe_signals
+
   setup do
     driver = Application.get_env(:jido_harness, :process_driver)
     test_pid = Application.get_env(:jido_harness, :remote_driver_test_pid)
@@ -32,9 +34,7 @@ defmodule Jido.Harness.RemoteProcessDriverTest do
     Application.put_env(:jido_harness, :remote_driver_test_pid, self())
 
     on_exit(fn ->
-      cleanup_sessions()
-      cleanup_runs()
-      cleanup_processes()
+      cleanup_all()
       restore(:process_driver, driver)
       restore(:remote_driver_test_pid, test_pid)
       restore(:providers, providers)
@@ -78,23 +78,10 @@ defmodule Jido.Harness.RemoteProcessDriverTest do
 
     assert {:ok, id} = Session.start(:kimi, %{cwd: cwd})
     assert_receive {:remote_spec, %ProcessSpec{cwd: ^cwd}}, 1_000
-    assert :ok = await_ready(id, 100)
+    assert {:ok, _info} = await_ready(id)
     assert {:ok, turn_id} = Session.send_message(id, "remote")
     assert {:ok, %{status: :completed, text: "fixture-ok"}} = Session.await(id, turn_id, 5_000)
     assert :ok = Session.close(id)
-  end
-
-  defp await_ready(_id, 0), do: {:error, :timeout}
-
-  defp await_ready(id, attempts) do
-    case Session.info(id) do
-      {:ok, %{state: :idle}} ->
-        :ok
-
-      _ ->
-        Process.sleep(20)
-        await_ready(id, attempts - 1)
-    end
   end
 
   test "Erlexec rejects a missing local directory before starting an OS process", %{cwd: cwd} do
@@ -114,4 +101,10 @@ defmodule Jido.Harness.RemoteProcessDriverTest do
 
   defp restore(key, nil), do: Application.delete_env(:jido_harness, key)
   defp restore(key, value), do: Application.put_env(:jido_harness, key, value)
+
+  defp await_ready(session_id) do
+    assert_receive {:harness_signal, ^session_id, :session_ready}, 5_000
+    assert {:ok, %{state: :idle}} = result = Session.info(session_id)
+    result
+  end
 end

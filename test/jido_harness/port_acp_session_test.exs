@@ -7,6 +7,8 @@ defmodule Jido.Harness.PortACPSessionTest do
   alias Jido.Harness.Session
   alias Jido.Harness.TestHelpers
 
+  setup {TestHelpers, :subscribe_signals}
+
   setup do
     providers = Application.get_env(:jido_harness, :providers)
     config = Application.get_env(:jido_harness, :provider_config)
@@ -22,8 +24,7 @@ defmodule Jido.Harness.PortACPSessionTest do
     })
 
     on_exit(fn ->
-      TestHelpers.cleanup_sessions()
-      TestHelpers.cleanup_processes()
+      TestHelpers.cleanup_all()
       restore(:providers, providers)
       restore(:provider_config, config)
       restore(:process_driver, driver)
@@ -72,23 +73,21 @@ defmodule Jido.Harness.PortACPSessionTest do
 
   defp windows(path), do: String.replace(path, "/", "\\")
 
-  defp await_ready(session_id, attempts \\ 300)
-  defp await_ready(_session_id, 0), do: flunk("session did not become ready")
-
-  defp await_ready(session_id, attempts) do
-    case Session.info(session_id) do
-      {:ok, %{state: :idle, provider_session_id: id} = info} when is_binary(id) ->
-        {:ok, info}
-
-      {:ok, %{state: state} = info} when state in [:failed, :closed] ->
-        flunk("session ended while starting: #{inspect(info)}")
-
-      _other ->
-        Process.sleep(50)
-        await_ready(session_id, attempts - 1)
-    end
-  end
-
   defp restore(key, nil), do: Application.delete_env(:jido_harness, key)
   defp restore(key, value), do: Application.put_env(:jido_harness, key, value)
+
+  defp await_ready(session_id) do
+    receive do
+      {:harness_signal, ^session_id, :session_ready} ->
+        :ok
+
+      {:harness_signal, ^session_id, :session_failed} ->
+        flunk("session failed while starting: #{inspect(Session.info(session_id))}")
+    after
+      15_000 -> flunk("session did not become ready")
+    end
+
+    assert {:ok, %{state: :idle}} = result = Session.info(session_id)
+    result
+  end
 end

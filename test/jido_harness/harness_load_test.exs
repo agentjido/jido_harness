@@ -1,9 +1,11 @@
 defmodule Jido.Harness.HarnessLoadTest do
   use ExUnit.Case, async: false
 
+  import Jido.Harness.TestHelpers, only: [await_server_state: 2]
+
   alias Jido.Harness.{Buffer, MemoryHarness, Redaction, Signal, SignalFactory, SignalLog, TextTail, Waiters}
-  alias Jido.Harness.SessionAdapters.ACP.{ArborACPTransport, FrameBuffer}
   alias Jido.Harness.SessionAdapters.ACP.ArborACPTransport.Bridge
+  alias Jido.Harness.SessionAdapters.ACP.FrameBuffer
 
   @moduletag :load
   @moduletag timeout: 120_000
@@ -71,7 +73,7 @@ defmodule Jido.Harness.HarnessLoadTest do
     signal = SignalFactory.process(:stdout, data, process_id: "memory")
 
     send(reader, {:events, [signal]})
-    MemoryHarness.await(fn -> :sys.get_state(bridge).reader_ack != nil end)
+    await_server_state(bridge, &(&1.reader_ack != nil))
     before = :sys.get_state(bridge)
     assert before.frame_bytes <= before.buffer_limit
     assert elem(Process.info(bridge, :message_queue_len), 1) <= 1
@@ -118,7 +120,7 @@ defmodule Jido.Harness.HarnessLoadTest do
     signal = SignalFactory.process(:stdout, String.duplicate("frame\n", 50_000), process_id: "memory")
 
     send(reader, {:events, [signal]})
-    MemoryHarness.await(fn -> :sys.get_state(bridge).reader_ack != nil end)
+    await_server_state(bridge, &(&1.reader_ack != nil))
     monitor = Process.monitor(reader)
     assert :ok = Bridge.close(bridge)
     assert_receive {:DOWN, ^monitor, :process, ^reader, _reason}, 2_000

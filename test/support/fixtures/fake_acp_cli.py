@@ -5,6 +5,9 @@ import signal
 import sys
 import time
 
+# An interrupt ends the fixture as it would a real agent, without a traceback.
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+
 if os.environ.get("HARNESS_FIXTURE_EXIT_BEFORE_INIT") == "1":
     sys.stderr.write("fixture startup failed: " + os.environ.get("HARNESS_FIXTURE_SECRET_TOKEN", "") + "\n")
     sys.stderr.flush()
@@ -103,7 +106,11 @@ for line in sys.stdin:
     request_id = message.get("id")
 
     if method == "initialize":
-        time.sleep(float(os.environ.get("HARNESS_FIXTURE_INITIALIZE_DELAY", "0")))
+        # A slow handshake: the reply waits until the host test opens this named pipe.
+        gate = os.environ.get("HARNESS_FIXTURE_INITIALIZE_GATE")
+        if gate:
+            with open(gate) as released:
+                released.read()
         auth_method = os.environ.get("HARNESS_FIXTURE_REQUIRE_AUTH_METHOD")
         auth_methods = []
         if auth_method:

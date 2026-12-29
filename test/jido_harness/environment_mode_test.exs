@@ -1,10 +1,17 @@
 defmodule Jido.Harness.EnvironmentModeTest do
+  # These tests replace the process driver and set ambient credentials, which
+  # every process in the VM reads.
   use ExUnit.Case, async: false
+
+  # Sessions whose capture driver stops at once fail, and their transports
+  # report the stopped process.
+  @moduletag :capture_log
+
+  import Jido.Harness.TestHelpers, only: [restore_suite_config: 1, subscribe_signals: 1, cleanup_all: 1]
 
   alias Jido.Harness.{AdapterSpec, Capabilities}
   alias Jido.Harness.Run
   alias Jido.Harness.Session
-  alias Jido.Harness.TestHelpers
 
   defmodule CaptureAdapter do
     @behaviour Jido.Harness.Adapter
@@ -56,28 +63,19 @@ defmodule Jido.Harness.EnvironmentModeTest do
     def signal(_process, _signal), do: :ok
   end
 
-  setup do
-    providers = Application.get_env(:jido_harness, :providers)
-    provider_config = Application.get_env(:jido_harness, :provider_config)
-    process_driver = Application.get_env(:jido_harness, :process_driver)
-    test_pid = Application.get_env(:jido_harness, :environment_mode_test_pid)
+  setup [:restore_suite_config, :subscribe_signals]
 
+  setup do
     Application.put_env(:jido_harness, :providers, %{environment_capture: CaptureAdapter})
     Application.put_env(:jido_harness, :provider_config, %{environment_capture: %{acp_path: "/bin/true"}})
     Application.put_env(:jido_harness, :process_driver, CaptureProcessDriver)
     Application.put_env(:jido_harness, :environment_mode_test_pid, self())
 
     on_exit(fn ->
-      restore(:providers, providers)
-      restore(:provider_config, provider_config)
-      restore(:process_driver, process_driver)
-      restore(:environment_mode_test_pid, test_pid)
-      TestHelpers.cleanup_sessions()
-      TestHelpers.cleanup_runs()
-      TestHelpers.cleanup_processes()
+      Application.delete_env(:jido_harness, :environment_mode_test_pid)
+      # The capture driver's sessions would outlive the restored configuration.
+      cleanup_all(%{})
     end)
-
-    :ok
   end
 
   test "ACP sessions preserve replacement environment mode" do
@@ -96,9 +94,8 @@ defmodule Jido.Harness.EnvironmentModeTest do
                     }},
                    1_000
 
-    assert eventually(fn ->
-             match?({:ok, %{state: :failed}}, Session.info(session_id))
-           end)
+    assert_receive {:harness_signal, ^session_id, :session_failed}, 5_000
+    assert {:ok, %{state: :failed}} = Session.info(session_id)
   end
 
   test "ACP finite runs do not import ambient credentials in replacement mode" do
@@ -247,7 +244,8 @@ defmodule Jido.Harness.EnvironmentModeTest do
 
     assert {:ok, session_id} = Session.start(provider, request)
     assert_receive {:process_spec, spec}, 1_000
-    assert eventually(fn -> match?({:ok, %{state: :failed}}, Session.info(session_id)) end)
+    assert_receive {:harness_signal, ^session_id, :session_failed}, 5_000
+    assert {:ok, %{state: :failed}} = Session.info(session_id)
     spec
   end
 
@@ -265,19 +263,4 @@ defmodule Jido.Harness.EnvironmentModeTest do
       if previous, do: System.put_env(name, previous), else: System.delete_env(name)
     end)
   end
-
-  defp eventually(function, attempts \\ 100)
-  defp eventually(_function, 0), do: false
-
-  defp eventually(function, attempts) do
-    if function.() do
-      true
-    else
-      Process.sleep(10)
-      eventually(function, attempts - 1)
-    end
-  end
-
-  defp restore(key, nil), do: Application.delete_env(:jido_harness, key)
-  defp restore(key, value), do: Application.put_env(:jido_harness, key, value)
 end

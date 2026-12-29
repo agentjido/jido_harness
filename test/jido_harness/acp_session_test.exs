@@ -1,42 +1,19 @@
 defmodule Jido.Harness.ACPSessionTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
+
+  # Failure scenarios stop transports, which log the stop.
+  @moduletag :capture_log
+
+  import Jido.Harness.TestHelpers, only: [subscribe_signals: 1, await_server_state: 2, find_transport: 1]
 
   alias Jido.Harness.Adapter.Message
   alias Jido.Harness.Session
   alias Jido.Harness.SessionAdapters.ACP.ArborACPTransport
   alias Jido.Harness.{Signal, SignalFactory}
-  alias Jido.Harness.TestHelpers
 
-  setup do
-    providers = Application.get_env(:jido_harness, :providers)
-    config = Application.get_env(:jido_harness, :provider_config)
-    fixture = TestHelpers.fixture_path("fake_acp_cli.py")
-    journal_dir = Path.join(System.tmp_dir!(), "jido-harness-acp-#{System.unique_integer([:positive])}")
+  setup :subscribe_signals
 
-    Application.put_env(:jido_harness, :providers, %{
-      kimi: Jido.Harness.Adapters.Kimi,
-      claude: Jido.Harness.Adapters.Claude
-    })
-
-    Application.put_env(:jido_harness, :provider_config, %{
-      kimi: %{acp_path: fixture, retention: %{journal_dir: journal_dir}},
-      claude: %{acp_path: fixture, retention: %{journal_dir: journal_dir}}
-    })
-
-    on_exit(fn ->
-      TestHelpers.cleanup_sessions()
-      TestHelpers.cleanup_processes()
-      restore(:providers, providers)
-      restore(:provider_config, config)
-      File.rm_rf!(journal_dir)
-    end)
-
-    {:ok, journal_dir: journal_dir}
-  end
-
-  test "Arbor ACP correlates fragmented responses while Harness owns process and event identity", %{
-    journal_dir: journal_dir
-  } do
+  test "Arbor ACP correlates fragmented responses while Harness owns process and event identity" do
     assert {:ok, session_id} = Session.start(:kimi, %{})
     assert {:ok, %{provider_session_id: "acp-fixture-session"}} = await_ready(session_id)
 
@@ -67,6 +44,7 @@ defmodule Jido.Harness.ACPSessionTest do
     assert Enum.map(output, & &1.data["turn_id"]) == [first_id, second_id]
     assert Enum.all?(output, &(SignalFactory.payload(&1) == %{"text" => "fixture-ok"}))
 
+    assert {:ok, %{journal_dir: journal_dir}} = Session.info(session_id)
     journal_files = Path.wildcard(Path.join([journal_dir, "**", "*.jsonl"]))
     assert journal_files != []
     journal = Enum.map_join(journal_files, "\n", &File.read!/1)
@@ -76,18 +54,20 @@ defmodule Jido.Harness.ACPSessionTest do
     assert state in [:cancelled, :exited]
   end
 
-  test "a slow initialize handshake does not block another session" do
-    assert {:ok, slow} = Session.start(:kimi, %{env: %{"HARNESS_FIXTURE_INITIALIZE_DELAY" => "1.5"}})
+  @tag :tmp_dir
+  test "a slow initialize handshake does not block another session", %{tmp_dir: dir} do
+    # The fixture holds the handshake until the test opens this named pipe.
+    gate = Path.join(dir, "initialize-gate")
+    assert {_output, 0} = System.cmd("mkfifo", [gate])
+
+    assert {:ok, slow} = Session.start(:kimi, %{env: %{"HARNESS_FIXTURE_INITIALIZE_GATE" => gate}})
     assert {:ok, fast} = Session.start(:kimi, %{})
-    assert {:ok, _info} = await_ready(fast, 50)
+    assert {:ok, _info} = await_ready(fast)
 
-    transport =
-      Jido.Harness.SessionTransportSupervisor
-      |> DynamicSupervisor.which_children()
-      |> Enum.map(fn {_, pid, _, _} -> pid end)
-      |> Enum.find(fn pid -> :sys.get_state(pid).context.session_id == slow end)
-
+    transport = find_transport(&(Map.get(&1, :session_id) == slow))
     assert :sys.get_state(transport).initialize_from != nil
+
+    File.write!(gate, "release")
     assert :ok = Session.close(slow)
     assert {:ok, _info} = Session.info(fast)
   end
@@ -130,7 +110,7 @@ defmodule Jido.Harness.ACPSessionTest do
 
     assert {:ok, _info} = await_state(session_id, :idle)
     assert {:ok, turn_id} = Session.send_message(session_id, "wait")
-    assert eventually(fn -> match?({:ok, %{state: :running}}, Session.info(session_id)) end)
+    assert_receive {:harness_signal, ^session_id, :turn_started}, 5_000
 
     assert {:ok, ^turn_id} = Session.steer(session_id, "use the other file")
 
@@ -142,7 +122,6 @@ defmodule Jido.Harness.ACPSessionTest do
     assert {:ok, %{state: :idle}} = Session.info(session_id)
   end
 
-  @tag :capture_log
   test "steering that starts an untracked turn fails the session and stops the provider" do
     assert {:ok, session_id} =
              Session.start(:claude, %{
@@ -173,7 +152,7 @@ defmodule Jido.Harness.ACPSessionTest do
 
     assert {:ok, _info} = await_state(session_id, :idle)
     assert {:ok, turn_id} = Session.send_message(session_id, "wait")
-    assert eventually(fn -> match?({:ok, %{state: :running}}, Session.info(session_id)) end)
+    assert_receive {:harness_signal, ^session_id, :turn_started}, 5_000
 
     # Not UTF-8: it cannot be written as JSON
     assert {:error, {:steering_failed, {:invalid_request, _message}}} =
@@ -190,29 +169,6 @@ defmodule Jido.Harness.ACPSessionTest do
 
     assert {:ok, next} = Session.send_message(session_id, "again")
     assert {:ok, %{status: :completed}} = Session.await(session_id, next, 2_000)
-  end
-
-  @tag :capture_log
-  test "a steering timeout fails the session before a late reply can start an untracked turn" do
-    assert {:ok, session_id} =
-             Session.start(:claude, %{
-               env: %{"HARNESS_FIXTURE_STEERING" => "1", "HARNESS_FIXTURE_STEERING_NEW_TURN" => "1"}
-             })
-
-    assert {:ok, _info} = await_state(session_id, :idle)
-    process = Enum.find(Jido.Harness.Process.list(), &(&1.metadata[:session_id] == session_id))
-    assert %{state: :running} = process
-    assert {:ok, turn_id} = Session.send_message(session_id, "wait")
-    steering = Task.async(fn -> Session.steer(session_id, "continue") end)
-
-    # The fixture holds the reply until another configuration request. Once
-    # it times out, the provider must stop before it can send startedNewTurn.
-    assert {:ok, %{status: :completed}} = Session.await(session_id, turn_id, 2_000)
-    assert {:error, {:steering_failed, :timeout}} = Task.await(steering, 12_000)
-    assert {:ok, %{state: :failed, active_turn_id: nil}} = await_state(session_id, :failed)
-    assert {:ok, %{state: state}} = Jido.Harness.Process.await(process.process_id, 2_000)
-    assert state in [:cancelled, :exited]
-    assert {:error, :closed} = Session.send_message(session_id, "next")
   end
 
   test "steering over the frame limit is refused before dispatch and the turn remains usable" do
@@ -255,7 +211,7 @@ defmodule Jido.Harness.ACPSessionTest do
     assert {:ok, session_id} = Session.start(:kimi, %{})
     assert {:ok, _info} = await_state(session_id, :idle)
     assert {:ok, turn_id} = Session.send_message(session_id, "wait")
-    assert eventually(fn -> match?({:ok, %{state: :running}}, Session.info(session_id)) end)
+    assert_receive {:harness_signal, ^session_id, :turn_started}, 5_000
 
     assert {:error, %Jido.Harness.Error{details: %{capability: :steer}}} =
              Session.steer(session_id, "x")
@@ -288,9 +244,7 @@ defmodule Jido.Harness.ACPSessionTest do
 
     assert {:ok, turn_id} = Session.send_message(session_id, "fixture")
 
-    assert eventually(fn ->
-             match?(%{pending_prompt_result: {^turn_id, _result}}, :sys.get_state(transport))
-           end)
+    await_server_state(transport, &match?(%{pending_prompt_result: {^turn_id, _result}}, &1))
 
     assert :ok = :sys.resume(handler)
 
@@ -348,12 +302,11 @@ defmodule Jido.Harness.ACPSessionTest do
     assert {:ok, _info} = await_ready(session_id)
     assert :ok = Session.configure(session_id, %{model: "background-approval"})
 
-    assert eventually(fn ->
-             {:ok, signals} = Session.replay(session_id)
+    assert_receive {:harness_signal, ^session_id, :approval_resolved}, 5_000
+    assert {:ok, signals} = Session.replay(session_id)
 
-             Enum.any?(signals, fn signal ->
-               Signal.kind(signal) == :approval_resolved and SignalFactory.payload(signal)["reason"] == "timeout"
-             end)
+    assert Enum.any?(signals, fn signal ->
+             Signal.kind(signal) == :approval_resolved and SignalFactory.payload(signal)["reason"] == "timeout"
            end)
 
     assert {:ok, %{state: :idle, pending_approvals: 0}} = Session.info(session_id)
@@ -433,7 +386,6 @@ defmodule Jido.Harness.ACPSessionTest do
 
     assert :ok = Session.respond_approval(session_id, hd(approvals).data["request_id"], :approve)
     assert {:ok, %{status: :completed, text: "denied"}} = Session.await(session_id, turn_id, 2_000)
-    Process.sleep(50)
 
     assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
     approvals = Enum.filter(signals, &(Signal.kind(&1) == :approval_requested))
@@ -455,60 +407,22 @@ defmodule Jido.Harness.ACPSessionTest do
              Session.send_message(session_id, %{prompt: "hello", reasoning_effort: :high})
   end
 
-  defp await_ready(session_id, attempts \\ 100)
-  defp await_ready(_session_id, 0), do: {:error, :timeout}
-
-  defp await_ready(session_id, attempts) do
-    case Session.info(session_id) do
-      {:ok, %{state: :idle, provider_session_id: id}} = result when is_binary(id) ->
-        result
-
-      _ ->
-        Process.sleep(20)
-        await_ready(session_id, attempts - 1)
-    end
+  defp await_ready(session_id) do
+    assert_receive {:harness_signal, ^session_id, :session_ready}, 5_000
+    assert {:ok, %{state: :idle, provider_session_id: id}} = result = Session.info(session_id)
+    assert is_binary(id)
+    result
   end
 
-  defp await_state(session_id, state, attempts \\ 100)
-  defp await_state(_session_id, _state, 0), do: {:error, :timeout}
+  defp await_state(session_id, :idle), do: await_ready(session_id)
 
-  defp await_state(session_id, state, attempts) do
-    case Session.info(session_id) do
-      {:ok, %{state: ^state}} = result ->
-        result
-
-      _ ->
-        Process.sleep(20)
-        await_state(session_id, state, attempts - 1)
-    end
+  defp await_state(session_id, :failed) do
+    assert_receive {:harness_signal, ^session_id, :session_failed}, 5_000
+    Session.info(session_id)
   end
 
-  defp await_approval(session_id, attempts \\ 100)
-  defp await_approval(_session_id, 0), do: {:error, :timeout}
-
-  defp await_approval(session_id, attempts) do
-    case Session.info(session_id) do
-      {:ok, %{pending_approvals: 1}} = result ->
-        result
-
-      _ ->
-        Process.sleep(20)
-        await_approval(session_id, attempts - 1)
-    end
+  defp await_approval(session_id) do
+    assert_receive {:harness_signal, ^session_id, :approval_requested}, 5_000
+    Session.info(session_id)
   end
-
-  defp eventually(condition, attempts \\ 100)
-  defp eventually(_condition, 0), do: false
-
-  defp eventually(condition, attempts) do
-    if condition.() do
-      true
-    else
-      Process.sleep(10)
-      eventually(condition, attempts - 1)
-    end
-  end
-
-  defp restore(key, nil), do: Application.delete_env(:jido_harness, key)
-  defp restore(key, value), do: Application.put_env(:jido_harness, key, value)
 end

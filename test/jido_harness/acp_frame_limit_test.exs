@@ -2,6 +2,8 @@ defmodule Jido.Harness.ACPFrameLimitTest do
   # Not async: the limit is application configuration
   use ExUnit.Case, async: false
 
+  import Jido.Harness.TestHelpers, only: [await_server_state: 2]
+
   alias Jido.Harness.SessionAdapters.ACP.ArborACPTransport
   alias Jido.Harness.SessionAdapters.ACP.ArborACPTransport.Bridge
   alias Jido.Harness.SignalFactory
@@ -59,6 +61,8 @@ defmodule Jido.Harness.ACPFrameLimitTest do
     assert ArborACPTransport.max_buffer_bytes() == 8_388_608
     Application.put_env(:jido_harness, :acp_max_buffer_bytes, 1)
     assert ArborACPTransport.max_buffer_bytes() == 4_194_304
+    Application.put_env(:jido_harness, :acp_max_buffer_bytes, "large")
+    assert ArborACPTransport.max_buffer_bytes() == 4_194_304
     Application.put_env(:jido_harness, :acp_max_frame_bytes, 2_097_152)
     assert ArborACPTransport.max_buffer_bytes() == 8_388_608
   end
@@ -87,7 +91,8 @@ defmodule Jido.Harness.ACPFrameLimitTest do
     assert {:error, :frame_too_large} =
              Bridge.extension_request(bridge, "_session/steering", %{"text" => String.duplicate("x", 256)}, 1_000)
 
-    refute_receive {:process_input, _data}
+    # Input would arrive before the reply.
+    refute_received {:process_input, _data}
     assert Bridge.connected?(bridge)
   end
 
@@ -102,6 +107,46 @@ defmodule Jido.Harness.ACPFrameLimitTest do
     response = Jason.encode!(%{"jsonrpc" => "2.0", "id" => id, "result" => %{"outcome" => "injected"}})
     send(reader, {:process_events, [event(response <> "\n")]})
     assert {:ok, %{"outcome" => "injected"}} = Task.await(request)
+  end
+
+  describe "with a 64-byte frame and 256-byte buffer limit" do
+    setup do
+      Application.put_env(:jido_harness, :acp_max_frame_bytes, 64)
+      Application.put_env(:jido_harness, :acp_max_buffer_bytes, 256)
+      :ok
+    end
+
+    test "the reader pauses at half the buffer and resumes at a quarter" do
+      {bridge, reader} = start_bridge()
+      send(reader, {:process_events, [event("first-1\nsecond2\n")]})
+      await_server_state(bridge, &(&1.reader_ack != nil))
+      send(reader, {:process_events, [event("third-3\n")]})
+
+      assert {:ok, "first-1"} = Bridge.receive_message(bridge)
+      assert :sys.get_state(bridge).reader_ack != nil
+      assert {:ok, "second2"} = Bridge.receive_message(bridge)
+      assert :sys.get_state(bridge).reader_ack == nil
+      assert {:ok, "third-3"} = Bridge.receive_message(bridge)
+    end
+
+    test "output larger than one read chunk is split and reassembled into frames" do
+      {bridge, reader} = start_bridge()
+      first = String.duplicate("a", 39)
+      second = String.duplicate("b", 39)
+      send(reader, {:process_events, [event(first <> "\n" <> second <> "\n")]})
+      send(bridge, :unexpected_message)
+
+      assert {:ok, ^first} = Bridge.receive_message(bridge)
+      assert {:ok, ^second} = Bridge.receive_message(bridge)
+      assert Bridge.connected?(bridge)
+    end
+
+    test "frames beyond the buffer limit fail the protocol" do
+      {bridge, reader} = start_bridge()
+      send(reader, {:process_events, [event("a\nb\nc\nd\ne\n")]})
+      await_server_state(bridge, &(&1.status != :open))
+      assert {:error, {:process_stopped, :failed, :frame_buffer_full}} = Bridge.receive_message(bridge)
+    end
   end
 
   defp start_bridge do

@@ -1,5 +1,7 @@
 defmodule Jido.Harness.ProcessLiveTest do
   use ExUnit.Case, async: false
+
+  import Jido.Harness.TestHelpers, only: [await_server_state: 2]
   alias Jido.Harness.{MemoryHarness, ProcessManager, Signal, SignalFactory}
 
   setup do
@@ -35,7 +37,7 @@ defmodule Jido.Harness.ProcessLiveTest do
 
     assert {:ok, stream} = ProcessManager.live_stream_process(id)
     reader = Task.async(fn -> Enum.to_list(stream) end)
-    MemoryHarness.await(fn -> :sys.get_state(worker).output_waiter != nil end)
+    await_server_state(worker, &(&1.output_waiter != nil))
     assert {:ok, %{state: :running}} = ProcessManager.info_process(id)
     assert :ok = ProcessManager.send_input(id, "input")
     assert {:error, :reader_busy} = GenServer.call(worker, {:live_output, 1, 100})
@@ -57,9 +59,9 @@ defmodule Jido.Harness.ProcessLiveTest do
   test "dead live callers release their monitor and pending read", %{dir: dir} do
     {_id, worker, _exec, _os_pid} = start_memory_process(dir)
     caller = spawn(fn -> GenServer.call(worker, {:live_output, 1, 100}, :infinity) end)
-    MemoryHarness.await(fn -> :sys.get_state(worker).output_waiter != nil end)
+    await_server_state(worker, &(&1.output_waiter != nil))
     Process.exit(caller, :kill)
-    MemoryHarness.await(fn -> :sys.get_state(worker).output_waiter == nil end)
+    await_server_state(worker, &(&1.output_waiter == nil))
     refute {:process, caller} in elem(Process.info(worker, :monitors), 1)
   end
 

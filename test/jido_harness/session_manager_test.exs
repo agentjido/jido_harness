@@ -1,16 +1,13 @@
 defmodule Jido.Harness.SessionManagerTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
-  import Jido.Harness.TestHelpers
+  import Jido.Harness.TestHelpers, only: [subscribe_signals: 1]
+
   alias Jido.Harness.Adapter.Message
   alias Jido.Harness.Session
   alias Jido.Harness.Signal
 
-  setup context do
-    journal_dir = Path.join(System.tmp_dir!(), "jido-harness-session-test-#{System.unique_integer([:positive])}")
-    configure_test_provider(Map.put(context, :journal_dir, journal_dir))
-    :ok
-  end
+  setup :subscribe_signals
 
   test "runs multiple turns, carries provider identity, and supports replay" do
     assert {:ok, session_id} = Session.start(:test)
@@ -73,7 +70,8 @@ defmodule Jido.Harness.SessionManagerTest do
     assert {:ok, %{state: :running}} = Session.info(session_id)
 
     [{worker, _value}] = Registry.lookup(Jido.Harness.SessionRegistry, session_id)
-    assert eventually(fn -> :sys.get_state(worker).waiters == %{} end)
+    # The timed-out caller cancels its wait before it returns.
+    assert :sys.get_state(worker).waiters == %{}
 
     assert :ok = Session.interrupt(session_id)
     assert {:ok, %{status: :interrupted}} = Session.await(session_id, turn_id, 5_000)
@@ -92,7 +90,8 @@ defmodule Jido.Harness.SessionManagerTest do
 
     assert_receive {:opened, {:ok, session_id}}, 1_000
     assert_receive {:DOWN, ^monitor, :process, ^pid, :normal}, 1_000
-    assert eventually(fn -> match?({:ok, %{state: :closed}}, Session.info(session_id)) end)
+    assert_receive {:harness_signal, ^session_id, :session_closed}, 5_000
+    assert {:ok, %{state: :closed}} = Session.info(session_id)
   end
 
   test "configures managed future turns and prunes terminal sessions" do
@@ -161,7 +160,7 @@ defmodule Jido.Harness.SessionManagerTest do
        )}
     )
 
-    Process.sleep(10)
+    # The worker handles the late event before this call.
     assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
 
     assert Enum.count(signals, fn signal ->
@@ -186,6 +185,7 @@ defmodule Jido.Harness.SessionManagerTest do
     assert Signal.kind(List.last(signals)) == :session_closed
   end
 
+  @tag :capture_log
   test "a transport exit produces a retained failed session instead of crashing its worker" do
     assert {:ok, session_id} = Session.start(:test)
     assert {:ok, _info} = await_idle(session_id)
@@ -194,7 +194,8 @@ defmodule Jido.Harness.SessionManagerTest do
     Process.exit(handle, :kill)
 
     assert match?({:error, _reason}, Session.send_message(session_id, "after exit"))
-    assert eventually(fn -> match?({:ok, %{state: :failed}}, Session.info(session_id)) end)
+    assert_receive {:harness_signal, ^session_id, :session_failed}, 5_000
+    assert {:ok, %{state: :failed}} = Session.info(session_id)
     assert Process.alive?(worker)
 
     assert {:ok, signals} = Session.replay(session_id, limit: 1_000)
@@ -221,9 +222,6 @@ defmodule Jido.Harness.SessionManagerTest do
   end
 
   test "rejects the removed transport selection option" do
-    Application.put_env(:jido_harness, :providers, %{codex: Jido.Harness.Adapters.Codex})
-    Application.put_env(:jido_harness, :provider_config, %{codex: %{}})
-
     assert {:error,
             %Jido.Harness.Error{
               message: "unknown session request option",
@@ -248,30 +246,9 @@ defmodule Jido.Harness.SessionManagerTest do
              Session.await(session_id, "missing", "later")
   end
 
-  defp await_idle(session_id, attempts \\ 100)
-
-  defp await_idle(_session_id, 0), do: {:error, :timeout}
-
-  defp await_idle(session_id, attempts) do
-    case Session.info(session_id) do
-      {:ok, %{state: :idle}} = result ->
-        result
-
-      _ ->
-        Process.sleep(10)
-        await_idle(session_id, attempts - 1)
-    end
-  end
-
-  defp eventually(function, attempts \\ 100)
-  defp eventually(_function, 0), do: false
-
-  defp eventually(function, attempts) do
-    if function.() do
-      true
-    else
-      Process.sleep(10)
-      eventually(function, attempts - 1)
-    end
+  defp await_idle(session_id) do
+    assert_receive {:harness_signal, ^session_id, :session_ready}, 5_000
+    assert {:ok, %{state: :idle}} = result = Session.info(session_id)
+    result
   end
 end

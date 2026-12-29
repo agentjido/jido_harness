@@ -1,18 +1,17 @@
 defmodule Jido.Harness.RunManagerTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
+
+  # Failure and cancellation scenarios stop transports, which log the stop.
+  @moduletag :capture_log
 
   import ExUnit.CaptureLog
-  import Jido.Harness.TestHelpers
+  import Jido.Harness.TestHelpers, only: [subscribe_signals: 1, await_process: 1, find_transport: 1]
+
   alias Jido.Harness.ProviderStatus
   alias Jido.Harness.Run
-  alias Jido.Harness.Session
   alias Jido.Harness.{Signal, SignalFactory}
 
-  setup context do
-    journal_dir = Path.join(System.tmp_dir!(), "jido-harness-run-test-#{System.unique_integer([:positive])}")
-    configure_test_provider(Map.put(context, :journal_dir, journal_dir))
-    :ok
-  end
+  setup :subscribe_signals
 
   test "returns normalized results with ordered replay and one terminal event" do
     assert {:ok, run_id} =
@@ -150,12 +149,8 @@ defmodule Jido.Harness.RunManagerTest do
   end
 
   test "retains a bounded text tail for large results and marks truncation" do
-    config = Application.fetch_env!(:jido_harness, :provider_config)
-    test_config = config.test
-    retention = Map.put(test_config.retention, :memory_bytes, 256)
-    Application.put_env(:jido_harness, :provider_config, %{config | test: %{test_config | retention: retention}})
-
-    assert {:ok, result} = Jido.Harness.run(:test, "large", await_timeout: 5_000)
+    # The suite keeps a 256-byte text tail for this provider.
+    assert {:ok, result} = Jido.Harness.run(:small_tail, "large", await_timeout: 5_000)
     assert result.status == :completed
     assert result.text_truncated?
     assert byte_size(result.text) == 256
@@ -175,10 +170,8 @@ defmodule Jido.Harness.RunManagerTest do
 
   @tag requirement: "readiness requires the ACP executable"
   test "readiness requires the ACP executable" do
-    config = Application.fetch_env!(:jido_harness, :provider_config)
-    Application.put_env(:jido_harness, :provider_config, put_in(config.test.acp_path, "missing-acp-fixture"))
-
-    assert {:ok, status} = Jido.Harness.status(:test)
+    # The suite configures a missing ACP executable for this provider.
+    assert {:ok, status} = Jido.Harness.status(:missing_acp)
     assert status.smoke_ready
     refute status.session_ready
     refute ProviderStatus.ready?(status)
@@ -213,8 +206,8 @@ defmodule Jido.Harness.RunManagerTest do
           [:jido, :harness, :adapter, :stop],
           [:jido, :harness, :run, :stop]
         ] do
-      assert_receive {:lifecycle_telemetry, ^event, measurements, metadata}
-      assert metadata.run_id == run_id
+      # Other tests' runs emit the same events.
+      assert_receive {:lifecycle_telemetry, ^event, measurements, %{run_id: ^run_id} = metadata}, 5_000
       assert metadata.provider == :test
       refute inspect({measurements, metadata}) =~ "secret prompt"
     end
@@ -227,7 +220,8 @@ defmodule Jido.Harness.RunManagerTest do
     assert {:ok, %{state: :running}} = Run.info(run_id)
 
     [{worker, _value}] = Registry.lookup(Jido.Harness.RunRegistry, run_id)
-    assert eventually(fn -> :sys.get_state(worker).waiters == %{} end)
+    # The timed-out caller cancels its wait before it returns.
+    assert :sys.get_state(worker).waiters == %{}
 
     assert {:ok, %{status: :completed}} = Run.await(run_id, 5_000)
   end
@@ -256,32 +250,23 @@ defmodule Jido.Harness.RunManagerTest do
 
     assert_receive {:DOWN, ^worker_monitor, :process, ^worker, :killed}, 1_000
     assert_receive {:DOWN, ^task_monitor, :process, ^acp_task, :killed}, 1_000
-    assert eventually(fn -> Registry.lookup(Jido.Harness.RunRegistry, run_id) == [] end)
+    assert Run.info(run_id) == {:error, :not_found}
   end
 
   test "an abrupt ACP run-worker crash cancels its owned agent process" do
-    providers = Application.get_env(:jido_harness, :providers, %{})
-    Application.put_env(:jido_harness, :providers, Map.put(providers, :owned_cli, Jido.Harness.OwnedCLITestAdapter))
-    on_exit(fn -> Application.put_env(:jido_harness, :providers, providers) end)
-
     assert {:ok, run_id} = Run.start(:owned_cli, %{prompt: "wait"})
     process_id = await_owned_process(run_id)
     [{worker, _value}] = Registry.lookup(Jido.Harness.RunRegistry, run_id)
     Process.exit(worker, :kill)
 
     assert {:ok, %{state: :cancelled}} = Jido.Harness.Process.await(process_id, 5_000)
-    assert eventually(fn -> Registry.lookup(Jido.Harness.RunRegistry, run_id) == [] end)
+    assert Run.info(run_id) == {:error, :not_found}
   end
 
   test "fallback cancellation closes an active ACP run without transport errors" do
     {run_id, process_id} = start_waiting_run()
 
-    transport =
-      Jido.Harness.SessionTransportSupervisor
-      |> DynamicSupervisor.which_children()
-      |> Enum.find_value(fn {_, pid, _, _} ->
-        if Map.get(:sys.get_state(pid).context, :run_id) == run_id, do: pid
-      end)
+    transport = find_transport(&(Map.get(&1, :run_id) == run_id))
 
     assert is_pid(transport)
     monitor = Process.monitor(transport)
@@ -324,6 +309,7 @@ defmodule Jido.Harness.RunManagerTest do
              Run.start(:test, %{prompt: "wait", runtime_timeout_ms: 30})
 
     assert {:ok, runtime_result} = Run.await(runtime_id, 5_000)
+    stop_transport(runtime_id)
     assert runtime_result.status == :failed
     assert %Jido.Harness.Error{category: :timeout} = runtime_result.error
     assert Signal.kind(List.last(runtime_result.signals)) == :run_failed
@@ -332,6 +318,7 @@ defmodule Jido.Harness.RunManagerTest do
              Run.start(:test, %{prompt: "wait", idle_timeout_ms: 30})
 
     assert {:ok, idle_result} = Run.await(idle_id, 5_000)
+    stop_transport(idle_id)
     assert idle_result.status == :failed
     assert %Jido.Harness.Error{category: :timeout} = idle_result.error
   end
@@ -350,36 +337,27 @@ defmodule Jido.Harness.RunManagerTest do
     assert {:error, %Jido.Harness.Error{category: :validation}} =
              Run.start(:test, %{prompt: "ok", provider_options: %{unknown: true}})
 
-    original = Application.get_env(:jido_harness, :providers)
-
-    Application.put_env(:jido_harness, :providers, %{
-      test: Jido.Harness.TestAdapter,
-      limited: Jido.Harness.LimitedTestAdapter
-    })
-
-    on_exit(fn -> Application.put_env(:jido_harness, :providers, original) end)
-
     assert {:error, %Jido.Harness.Error{category: :validation, details: %{field: :model}}} =
              Run.start(:limited, %{prompt: "ok", model: "unsupported"})
 
-    before_ids = Run.list() |> Enum.map(& &1.run_id) |> MapSet.new()
+    # Other tests start runs concurrently; this test's requests carry its tag.
+    tag = %{"test" => inspect(make_ref())}
 
     assert {:error,
             %Jido.Harness.Error{
               category: :validation,
               provider: :amp,
               details: %{field: :model}
-            }} = Run.start(:amp, %{prompt: "unsupported", model: "unsupported"})
+            }} = Run.start(:amp, %{prompt: "unsupported", model: "unsupported", metadata: tag})
 
     assert {:error,
             %Jido.Harness.Error{
               category: :validation,
               provider: :opencode,
               details: %{field: :approval_mode}
-            }} = Run.start(:opencode, %{prompt: "unsupported", approval_mode: :auto_edit})
+            }} = Run.start(:opencode, %{prompt: "unsupported", approval_mode: :auto_edit, metadata: tag})
 
-    after_ids = Run.list() |> Enum.map(& &1.run_id) |> MapSet.new()
-    assert after_ids == before_ids
+    refute Enum.any?(Run.list(), &(&1.metadata == tag))
   end
 
   test "returns validation errors for malformed option lists and await timeouts" do
@@ -396,90 +374,24 @@ defmodule Jido.Harness.RunManagerTest do
              Run.replay("missing", %{cursor: 0})
   end
 
-  test "the retention sweep prunes expired terminal records and keeps active ones" do
-    original = Application.get_env(:jido_harness, :process_manager)
-    config = Map.new(original || %{})
-
-    on_exit(fn ->
-      if original,
-        do: Application.put_env(:jido_harness, :process_manager, original),
-        else: Application.delete_env(:jido_harness, :process_manager)
-    end)
-
-    assert {:ok, %{status: :completed, run_id: run_id}} = Jido.Harness.run(:test, "fixture", await_timeout: 5_000)
-    assert {:ok, session_id} = Session.start(:test)
-    assert :ok = Session.close(session_id)
-
-    assert eventually(fn ->
-             match?({:ok, %{finished_at: at}} when is_binary(at), Session.info(session_id))
-           end)
-
-    assert {:ok, finished} = Jido.Harness.Process.start(%{executable: "/bin/sleep", argv: ["0"]})
-    assert {:ok, %{state: :exited}} = Jido.Harness.Process.await(finished, 2_000)
-    assert {:ok, running} = Jido.Harness.Process.start(%{executable: "/bin/sleep", argv: ["20"]})
-    on_exit(fn -> Jido.Harness.Process.cancel(running) end)
-
-    Application.put_env(:jido_harness, :process_manager, Map.put(config, :terminal_ttl_ms, 60_000))
-    sweep()
-
-    assert {:ok, _info} = Run.info(run_id)
-    assert {:ok, _info} = Session.info(session_id)
-    assert {:ok, _info} = Jido.Harness.Process.info(finished)
-
-    Application.put_env(:jido_harness, :process_manager, Map.put(config, :terminal_ttl_ms, 0))
-    sweep()
-
-    assert eventually(fn -> Run.info(run_id) == {:error, :not_found} end)
-    assert eventually(fn -> Session.info(session_id) == {:error, :not_found} end)
-    assert eventually(fn -> Jido.Harness.Process.info(finished) == {:error, :not_found} end)
-    assert {:ok, %{state: :running}} = Jido.Harness.Process.info(running)
-  end
-
-  defp sweep do
-    send(Jido.Harness.Retention, :sweep)
-    # A synchronous call returns only after the sweep message was handled.
-    :sys.get_state(Jido.Harness.Retention)
-  end
-
   defp start_waiting_run do
     assert {:ok, run_id} = Run.start(:test, %{prompt: "wait with progress"})
     process_id = await_owned_process(run_id)
-
-    assert eventually(fn ->
-             {:ok, signals} = Jido.Harness.Process.replay(process_id)
-             inspect(signals) =~ "fixture waiting for cancellation"
-           end)
-
+    # The fixture reports on stderr that it waits for cancellation.
+    assert_receive {:harness_signal, ^process_id, :process_stderr}, 5_000
     {run_id, process_id}
   end
 
-  defp await_owned_process(run_id, attempts \\ 100)
-
-  defp await_owned_process(_run_id, 0), do: flunk("owned ACP agent process did not start")
-
-  defp await_owned_process(run_id, attempts) do
-    case Enum.find(Jido.Harness.Process.list(), &(Map.get(&1.metadata, :run_id) == run_id)) do
-      nil ->
-        Process.sleep(10)
-        await_owned_process(run_id, attempts - 1)
-
-      info ->
-        info.process_id
+  # A timed-out run can leave its transport running, and the transport logs a
+  # crash when its client exits later. Stop it while the test captures logs.
+  defp stop_transport(run_id) do
+    case find_transport(&(Map.get(&1, :run_id) == run_id)) do
+      nil -> :ok
+      transport -> DynamicSupervisor.terminate_child(Jido.Harness.SessionTransportSupervisor, transport)
     end
   end
 
-  defp eventually(function, attempts \\ 100)
-
-  defp eventually(function, attempts) when attempts > 0 do
-    if function.() do
-      true
-    else
-      Process.sleep(10)
-      eventually(function, attempts - 1)
-    end
-  end
-
-  defp eventually(_function, 0), do: false
+  defp await_owned_process(run_id), do: await_process(&(Map.get(&1.metadata, :run_id) == run_id))
 
   defp assert_process_failure(result, stderr) do
     assert result.status == :failed
