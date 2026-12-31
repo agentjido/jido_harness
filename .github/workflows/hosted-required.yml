@@ -1,0 +1,103 @@
+name: Hosted required checks
+on:
+  workflow_call:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  ci:
+    name: CI
+    uses: agentjido/github-actions/.github/workflows/jido-ci.yml@fa16d77ff51210b52c1c283e96875eb9d5ca668c
+    with:
+      credo_command: mix credo --min-priority higher
+      validate_hex_package: true
+      docs_command: mix docs -f html --warnings-as-errors
+      test_matrix: '[{"otp":"28","elixir":"1.19"},{"otp":"29","elixir":"1.20"}]'
+      test_command: mix test
+
+  native:
+    name: Native process lifecycle (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          otp-version: "29"
+          elixir-version: "1.20"
+      - name: Install Mix tools
+        run: |
+          mix local.hex --force
+          mix local.rebar --force
+      - run: mix deps.get
+      - name: Test native startup, process groups, PTY, and packaged helper
+        env:
+          HARNESS_STARTUP_BATCHES: "250"
+        run: >-
+          mix test
+          --no-cover
+          --include soak
+          test/jido_harness/process_startup_regression_test.exs
+          test/jido_harness/native_runtime_test.exs
+          test/jido_harness/process_manager_test.exs
+          test/jido_harness/environment_mode_test.exs
+          test/jido_harness/escript_test.exs
+      - name: Test harness code under load without provider CLIs
+        run: >-
+          mix test --no-cover --include load
+          test/jido_harness/journal_load_test.exs
+          test/jido_harness/harness_load_test.exs
+          test/jido_harness/replay_store_load_test.exs
+      - name: Build the source package
+        run: mix hex.build
+      - name: Test a clean package consumer, escript, and erlexec coexistence
+        run: python3 test/support/fixtures/escript/verify_package.py jido_harness-*.tar
+
+  plumbline:
+    name: Plumbline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      MIX_ENV: dev
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Beam
+        uses: erlef/setup-beam@fc68ffb90438ef2936bbb3251622353b3dcb2f93 # v1.24.0
+        with:
+          otp-version: "29"
+          elixir-version: "1.20"
+
+      - name: Restore Mix and PLT caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-plumbline-otp29-elixir1.20-${{ hashFiles('mix.lock', 'mix.exs') }}
+          restore-keys: |
+            ${{ runner.os }}-plumbline-otp29-elixir1.20-
+
+      - name: Install dependencies
+        run: mix deps.get --check-locked
+
+      - name: Compile
+        run: mix compile --warnings-as-errors
+
+      # Reads saved evidence only. Live LLM reviews never run in CI.
+      - name: Assess with Plumbline
+        run: mix plumbline
