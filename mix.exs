@@ -226,7 +226,7 @@ defmodule Jido.Harness.MixProject do
     [
       # Runtime
       {:jido, "~> 3.0.0-beta.3"},
-      {:zoi, "~> 0.19.0 or ~> 0.20.0"},
+      {:zoi, "0.20.1", override: true},
       {:jason, "~> 1.4"},
       {:telemetry, "~> 1.3"},
       {:arbor_acp, "~> 1.0.0-rc.1"},
