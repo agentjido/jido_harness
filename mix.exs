@@ -226,7 +226,8 @@ defmodule Jido.Harness.MixProject do
     [
       # Runtime
       {:jido, "~> 3.0.0-beta.3"},
-      {:zoi, "0.20.1", override: true},
+      # Drop the override once a jido release accepts zoi ~> 0.20.1 (agentjido/jido#777).
+      {:zoi, "~> 0.20.1", override: true},
       {:jason, "~> 1.4"},
       {:telemetry, "~> 1.3"},
       {:arbor_acp, "~> 1.0.0-rc.1"},
